@@ -25,10 +25,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG=$(gh api 'repos/castlabs/electron-releases/releases?per_page=50' \
-                 -q '.[] | select(.prerelease == false and .draft == false) | .tag_name' \
-                 | grep -E '\+wvcdm$' | head -n 1)
-          if [ -z "$TAG" ]; then echo "No castLabs +wvcdm release found"; exit 1; fi
+          ALL=$(gh api 'repos/castlabs/electron-releases/releases?per_page=100' \
+                 -q '.[] | select(.draft == false) | "\(.tag_name) \(.prerelease)"' || true)
+          echo "Recent castLabs releases:"; echo "$ALL" | head -n 15
+          # Prefer the newest stable release; fall back to a pre-release if that's all there is.
+          TAG=$(echo "$ALL" | awk '$2=="false" && $1 ~ /wvcdm/ {print $1; exit}')
+          [ -n "$TAG" ] || TAG=$(echo "$ALL" | awk '$1 ~ /wvcdm/ {print $1; exit}')
+          if [ -z "$TAG" ]; then echo "::error::No castLabs Widevine (wvcdm) release found"; exit 1; fi
           echo "Using castLabs Electron $TAG"
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.devDependencies.electron='github:castlabs/electron-releases#'+process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2))" "$TAG"
           echo "ELECTRON_TAG=$TAG" >> "$GITHUB_ENV"
