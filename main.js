@@ -78,7 +78,7 @@ function waitForCallback(expectedState) {
       const ok = code && url.searchParams.get('state') === expectedState;
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><body style="font-family:system-ui;background:#141416;color:#eee;display:grid;place-items:center;height:100vh;margin:0">
-        <div style="text-align:center"><h2>${ok ? 'Signed in to Tonearm' : 'Sign-in failed'}</h2>
+        <div style="text-align:center"><h2>${ok ? 'Signed in to Spyclean' : 'Sign-in failed'}</h2>
         <p>${ok ? 'You can close this tab and go back to the app.' : (error || 'State mismatch')}</p></div></body>`);
       clearTimeout(timer);
       server.close();
@@ -152,7 +152,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     backgroundColor: '#111113',
-    title: 'Tonearm',
+    title: 'Spyclean',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#111113', symbolColor: '#d9d6d0', height: 36 },
     webPreferences: {
@@ -184,7 +184,7 @@ app.whenReady().then(async () => {
   if (electron.components) {
     try { await electron.components.whenReady(); } catch (e) { console.error('Widevine failed to load', e); }
   } else {
-    dialog.showErrorBox('Tonearm',
+    dialog.showErrorBox('Spyclean',
       'This build of Electron has no Widevine DRM, so music cannot play.\n' +
       'Install the castLabs Electron build (see README).');
   }

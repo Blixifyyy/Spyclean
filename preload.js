@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('tonearm', {
+contextBridge.exposeInMainWorld('spyclean', {
   status: () => ipcRenderer.invoke('auth:status'),
   setClientId: (id) => ipcRenderer.invoke('auth:setClientId', id),
   login: () => ipcRenderer.invoke('auth:login'),

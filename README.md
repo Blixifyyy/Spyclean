@@ -1,4 +1,4 @@
-# Tonearm
+# Spyclean
 
 A lightweight Windows desktop player for your Spotify account (Premium needed for in-app playback).
 Search, Liked songs, your playlists, albums, artists, a now-playing bar with seek/volume/shuffle/repeat,
@@ -12,7 +12,7 @@ like/unlike, media keys, the Windows media overlay, and Space to play/pause.
 5. Open the app's **Settings** and copy the **Client ID**. No client secret is needed (the app uses PKCE).
 
 ## 2. Get the app
-Easiest: open this repo's **Releases** page and download **Tonearm Setup x.x.x.exe**.
+Easiest: open this repo's **Releases** page and download **Spyclean Setup x.x.x.exe**.
 GitHub builds it automatically on every push (see `.github/workflows/build-windows.yml`),
 and picks the right castLabs Electron version for you. You can also re-run it from the
 **Actions** tab with **Run workflow**.
@@ -32,7 +32,7 @@ Paste your Client ID, click **Sign in with Spotify**, approve in the browser, an
 
     npm run dist
 
-This writes `dist\Tonearm Setup 1.0.0.exe` (installer) and a portable `.exe`.
+This writes `dist\Spyclean Setup 1.0.0.exe` (installer) and a portable `.exe`.
 
 ## Why the castLabs Electron build?
 Spotify's audio is DRM-protected (Widevine). Standard Electron has no Widevine, so `package.json`
@@ -59,5 +59,5 @@ but needs a castLabs EVS account. GitHub creates the account and signs every bui
   Add other people under the app's **User Management** in the dashboard.
 - Some Spotify-curated/algorithmic playlists aren't available to new developer apps. They show an error
   instead of tracks.
-- Your sign-in token is stored encrypted with Windows DPAPI in `%APPDATA%\Tonearm\store.json`.
+- Your sign-in token is stored encrypted with Windows DPAPI in `%APPDATA%\Spyclean\store.json`.
   **Sign out** in the sidebar clears it.

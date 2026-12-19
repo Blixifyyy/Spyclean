@@ -1,6 +1,6 @@
 name: castLabs EVS account (one-time setup)
 
-# Creates the free castLabs EVS account used to Widevine-sign Tonearm, without
+# Creates the free castLabs EVS account used to Widevine-sign Spyclean, without
 # installing anything locally. Run "signup" first, then "confirm" with the
 # code castLabs emails you. Uses repository secrets EVS_ACCOUNT_NAME,
 # EVS_PASSWD and EVS_EMAIL.
@@ -19,7 +19,7 @@ on:
       first_name:
         description: "First name for the account (signup only)"
         required: false
-        default: "Tonearm"
+        default: "Spyclean"
       last_name:
         description: "Last name for the account (signup only)"
         required: false

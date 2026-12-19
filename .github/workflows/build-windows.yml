@@ -73,7 +73,7 @@ jobs:
       - name: Keep build files
         uses: actions/upload-artifact@v4
         with:
-          name: Tonearm-windows
+          name: Spyclean-windows
           path: dist/*.exe
 
       - name: Publish release
@@ -85,5 +85,5 @@ jobs:
           VERSION=$(node -p "require('./package.json').version")
           TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/*.exe \
-            --title "Tonearm ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Windows build using castLabs Electron ${ELECTRON_TAG}. VMP-signed: ${EVS_SIGN:-no}. Download **Tonearm Setup** to install, or the other .exe to run without installing."
+            --title "Spyclean ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Windows build using castLabs Electron ${ELECTRON_TAG}. VMP-signed: ${EVS_SIGN:-no}. Download **Spyclean Setup** to install, or the other .exe to run without installing."
