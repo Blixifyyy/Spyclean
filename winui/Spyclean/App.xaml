@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="Spyclean.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <Color x:Key="SpycleanAccent">#F2A65A</Color>
+            <SolidColorBrush x:Key="SpycleanAccentBrush" Color="{StaticResource SpycleanAccent}" />
+
+            <!-- One row in a track list -->
+            <DataTemplate x:Key="TrackTemplate">
+                <Grid Height="54" ColumnSpacing="12" Padding="4,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="1.3*" />
+                        <ColumnDefinition Width="52" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{Binding NumberText}" Foreground="{Binding NameBrush}" FontFamily="Segoe UI, Segoe Fluent Icons"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75" />
+                    <Border Grid.Column="1" CornerRadius="4" Width="40" Height="40" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                        <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding Name}" Foreground="{Binding NameBrush}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{Binding Artists}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="3" Text="{Binding Album}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Grid.Column="4" Text="{Binding Duration}" VerticalAlignment="Center" HorizontalAlignment="Right"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </DataTemplate>
+
+            <!-- Album / artist / playlist tile -->
+            <DataTemplate x:Key="CardTemplate">
+                <StackPanel Width="164" Padding="10" Spacing="8">
+                    <Border CornerRadius="{Binding ArtCorner}" Width="144" Height="144" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                        <Image Source="{Binding Image}" Stretch="UniformToFill" />
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

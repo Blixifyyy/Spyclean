@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Spyclean.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="Spyclean">
+    <Window.SystemBackdrop>
+        <MicaBackdrop />
+    </Window.SystemBackdrop>
+
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Title bar (window buttons are drawn by Windows on the right) -->
+        <Grid x:Name="AppTitleBar" Padding="16,0,0,0" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Image Source="Assets/icon.png" Width="16" Height="16" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="Spyclean" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+        </Grid>
+
+        <NavigationView x:Name="Nav" Grid.Row="1" PaneDisplayMode="Left" IsSettingsVisible="True"
+                        IsBackButtonVisible="Visible" IsBackEnabled="False" OpenPaneLength="260"
+                        SelectionChanged="Nav_SelectionChanged" BackRequested="Nav_BackRequested">
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="Home" Tag="home" Icon="Home" />
+                <NavigationViewItem Content="Search" Tag="search" Icon="Find" />
+                <NavigationViewItem Content="Liked songs" Tag="liked">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xEB51;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItemHeader Content="Your playlists" />
+            </NavigationView.MenuItems>
+            <Frame x:Name="ContentFrame" Navigated="ContentFrame_Navigated" />
+        </NavigationView>
+
+        <!-- Player bar -->
+        <Grid Grid.Row="2" Padding="16,10" ColumnSpacing="16"
+              Background="{ThemeResource LayerFillColorDefaultBrush}"
+              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="0,1,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="1.4*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                <Border CornerRadius="6" Width="56" Height="56" Background="{ThemeResource ControlFillColorSecondaryBrush}">
+                    <Image x:Name="NowArt" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel VerticalAlignment="Center" MaxWidth="220">
+                    <TextBlock x:Name="NowTitle" Text="Nothing playing" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="NowArtist" Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+                <Button x:Name="LikeButton" Click="Like_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Save to Liked songs">
+                    <FontIcon x:Name="LikeIcon" Glyph="&#xEB51;" FontSize="16" />
+                </Button>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6">
+                    <Button x:Name="ShuffleButton" Click="Shuffle_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Shuffle">
+                        <FontIcon Glyph="&#xE8B1;" FontSize="16" />
+                    </Button>
+                    <Button Click="Previous_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Previous">
+                        <FontIcon Glyph="&#xE892;" FontSize="16" />
+                    </Button>
+                    <Button x:Name="PlayButton" Click="Play_Click" Width="44" Height="44" CornerRadius="22"
+                            Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="Play / Pause">
+                        <FontIcon x:Name="PlayIcon" Glyph="&#xE768;" FontSize="16" />
+                    </Button>
+                    <Button Click="Next_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Next">
+                        <FontIcon Glyph="&#xE893;" FontSize="16" />
+                    </Button>
+                    <Button x:Name="RepeatButton" Click="Repeat_Click" Style="{StaticResource SubtleButtonStyle}" ToolTipService.ToolTip="Repeat">
+                        <FontIcon x:Name="RepeatIcon" Glyph="&#xE8EE;" FontSize="16" />
+                    </Button>
+                </StackPanel>
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="40" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="PosText" Text="0:00" Style="{StaticResource CaptionTextBlockStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                    <Slider x:Name="SeekSlider" Grid.Column="1" Minimum="0" Maximum="1000" IsThumbToolTipEnabled="False" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DurText" Grid.Column="2" Text="0:00" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="10">
+                <FontIcon Glyph="&#xE7F5;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ComboBox x:Name="DeviceBox" PlaceholderText="Choose a device" MinWidth="170" MaxWidth="220"
+                          DropDownOpened="DeviceBox_DropDownOpened" SelectionChanged="DeviceBox_SelectionChanged" />
+                <FontIcon Glyph="&#xE767;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <Slider x:Name="VolumeSlider" Width="110" Minimum="0" Maximum="100" Value="60" VerticalAlignment="Center" ValueChanged="Volume_ValueChanged" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Sign-in screen -->
+        <Grid x:Name="SignInOverlay" Grid.Row="1" Grid.RowSpan="2" Visibility="Collapsed"
+              Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
+            <Border Width="480" VerticalAlignment="Center" HorizontalAlignment="Center" Padding="32" CornerRadius="12"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <Border.Transitions>
+                    <TransitionCollection><EntranceThemeTransition FromVerticalOffset="24" /></TransitionCollection>
+                </Border.Transitions>
+                <StackPanel Spacing="14">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Image Source="Assets/icon.png" Width="32" Height="32" />
+                        <TextBlock Text="Spyclean" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock Text="A quiet little player for your Spotify account." Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <RichTextBlock>
+                        <Paragraph>1. Go to <Hyperlink NavigateUri="https://developer.spotify.com/dashboard">developer.spotify.com/dashboard</Hyperlink> and create an app.</Paragraph>
+                        <Paragraph>2. Set the Redirect URI to <Run FontFamily="Consolas">http://127.0.0.1:8898/callback</Run></Paragraph>
+                        <Paragraph>3. Tick <Bold>Web API</Bold>, save, then copy the Client ID.</Paragraph>
+                    </RichTextBlock>
+                    <TextBox x:Name="ClientIdBox" Header="Client ID" PlaceholderText="32-character Client ID" />
+                    <Button x:Name="SignInButton" Content="Sign in with Spotify" Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch" Click="SignIn_Click" />
+                    <TextBlock x:Name="SignInError" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <InfoBar x:Name="Toast" Grid.Row="1" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,16"
+                 MaxWidth="640" IsOpen="False" IsClosable="True" />
+    </Grid>
+</Window>
