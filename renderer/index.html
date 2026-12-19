@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss:; frame-src https:; media-src https: blob:;" />
+        content="default-src 'self'; script-src 'self' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss: ipc: http://ipc.localhost; frame-src https:; media-src https: blob:;" />
   <title>Tonearm</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -79,6 +79,7 @@
       </div>
       <div class="extra">
         <span id="deviceState" class="muted small">Connecting…</span>
+        <select id="deviceSelect" class="device-select hidden" title="Play on"></select>
         <span class="vol-icon">&#128266;</span>
         <input id="volume" type="range" min="0" max="100" value="60" />
       </div>
@@ -86,6 +87,7 @@
   </div>
 
   <div id="toast" class="toast"></div>
+  <script src="bridge-tauri.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
