@@ -32,8 +32,7 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
-    },
-    "electronDist": "node_modules/electron/dist"
+    }
   },
   "author": "Tonearm"
 }

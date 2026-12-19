@@ -39,7 +39,14 @@ jobs:
         run: npm install --no-audit --no-fund
 
       - name: Build installer and portable exe
-        run: npx electron-builder --win --publish never
+        shell: bash
+        run: |
+          # Package with the castLabs Electron that npm already installed, if we can find it.
+          EXE=$(node -p "require('electron')" 2>/dev/null || true)
+          echo "Installed Electron binary: $EXE"
+          ARGS=()
+          if [ -n "$EXE" ] && [ -f "$EXE" ]; then ARGS+=("-c.electronDist=$(dirname "$EXE")"); fi
+          npx electron-builder --win --publish never "${ARGS[@]}"
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
 
