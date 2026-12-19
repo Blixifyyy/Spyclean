@@ -1,1 +1,54 @@
-# tonearm
+# Tonearm
+
+A lightweight Windows desktop player for your Spotify account (Premium needed for in-app playback).
+Search, Liked songs, your playlists, albums, artists, a now-playing bar with seek/volume/shuffle/repeat,
+like/unlike, media keys, the Windows media overlay, and Space to play/pause.
+
+## 1. Create a Spotify Client ID (about 2 minutes)
+1. Go to https://developer.spotify.com/dashboard and sign in, then click **Create app**.
+2. Give it any name and description.
+3. **Redirect URI:** `http://127.0.0.1:8898/callback` (must match exactly).
+4. Under "Which API/SDKs", tick **Web API** and **Web Playback SDK**. Save.
+5. Open the app's **Settings** and copy the **Client ID**. No client secret is needed (the app uses PKCE).
+
+## 2. Get the app
+Easiest: open this repo's **Releases** page and download **Tonearm Setup x.x.x.exe**.
+GitHub builds it automatically on every push (see `.github/workflows/build-windows.yml`),
+and picks the right castLabs Electron version for you. You can also re-run it from the
+**Actions** tab with **Run workflow**.
+
+Windows SmartScreen may warn that the app is unrecognized, because it isn't code-signed.
+Click **More info → Run anyway**.
+
+## Building it yourself (optional, on Windows)
+Install Node.js 20 or newer from https://nodejs.org, then in this folder run:
+
+    npm install
+    npm start
+
+Paste your Client ID, click **Sign in with Spotify**, approve in the browser, and you're in.
+
+## 3. Build an installer
+
+    npm run dist
+
+This writes `dist\Tonearm Setup 1.0.0.exe` (installer) and a portable `.exe`.
+
+## Why the castLabs Electron build?
+Spotify's audio is DRM-protected (Widevine). Standard Electron has no Widevine, so `package.json`
+uses castLabs' "Electron for Content Security" build, which includes it.
+The automatic build fills in the newest version itself. If you build locally and `npm install`
+says the tag in `package.json` doesn't exist, copy the version from the latest release notes on
+this repo's Releases page into the `electron` line of `package.json`.
+
+If playback fails with a DRM / EME error, the build may need Widevine VMP signing. castLabs offers it
+free through their EVS tool: `pip install castlabs-evs`, run `python -m castlabs_evs.account signup`, then
+`python -m castlabs_evs.vmp sign-pkg dist\win-unpacked` after building.
+
+## Notes
+- Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).
+  Add other people under the app's **User Management** in the dashboard.
+- Some Spotify-curated/algorithmic playlists aren't available to new developer apps. They show an error
+  instead of tracks.
+- Your sign-in token is stored encrypted with Windows DPAPI in `%APPDATA%\Tonearm\store.json`.
+  **Sign out** in the sidebar clears it.

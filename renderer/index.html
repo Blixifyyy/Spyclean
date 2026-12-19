@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss:; frame-src https:; media-src https: blob:;" />
+  <title>Tonearm</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="titlebar"><span class="brand"><span class="dot"></span>Tonearm</span></div>
+
+  <!-- First-run / sign-in screen -->
+  <section id="setup" class="setup hidden">
+    <div class="setup-card">
+      <h1><span class="dot big"></span>Tonearm</h1>
+      <p class="muted">A quiet little player for your Spotify account.</p>
+      <ol class="steps">
+        <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank">developer.spotify.com/dashboard</a> and create an app.</li>
+        <li>Set the Redirect URI to <code id="redirectUri"></code></li>
+        <li>Tick <b>Web API</b> and <b>Web Playback SDK</b>, save, then copy the Client ID.</li>
+      </ol>
+      <label class="field">
+        <span>Client ID</span>
+        <input id="clientId" spellcheck="false" placeholder="32-character Client ID" />
+      </label>
+      <button id="loginBtn" class="btn primary">Sign in with Spotify</button>
+      <p id="setupMsg" class="msg"></p>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <div id="app" class="layout hidden">
+    <aside class="sidebar">
+      <nav class="nav">
+        <button data-nav="home" class="nav-item active">Home</button>
+        <button data-nav="search" class="nav-item">Search</button>
+        <button data-nav="liked" class="nav-item">Liked songs</button>
+      </nav>
+      <div class="side-head">Your playlists</div>
+      <div id="playlists" class="playlists"></div>
+      <div class="side-foot">
+        <span id="userName" class="muted small"></span>
+        <button id="logoutBtn" class="link small">Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="backBtn" class="icon-btn" title="Back" disabled>&#8592;</button>
+        <input id="searchInput" class="search hidden" placeholder="Songs, albums, artists, playlists" spellcheck="false" />
+      </header>
+      <div id="view" class="view"></div>
+    </main>
+
+    <footer class="player">
+      <div class="np">
+        <img id="npArt" class="np-art" alt="" />
+        <div class="np-text">
+          <div id="npTitle" class="np-title">Nothing playing</div>
+          <div id="npArtist" class="np-artist muted"></div>
+        </div>
+        <button id="likeBtn" class="icon-btn like" title="Save to Liked songs">&#9825;</button>
+      </div>
+      <div class="controls">
+        <div class="buttons">
+          <button id="shuffleBtn" class="icon-btn" title="Shuffle">&#8644;</button>
+          <button id="prevBtn" class="icon-btn" title="Previous">&#9198;</button>
+          <button id="playBtn" class="play-btn" title="Play / Pause">&#9654;</button>
+          <button id="nextBtn" class="icon-btn" title="Next">&#9197;</button>
+          <button id="repeatBtn" class="icon-btn" title="Repeat">&#8635;</button>
+        </div>
+        <div class="progress">
+          <span id="posTime" class="time">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" />
+          <span id="durTime" class="time">0:00</span>
+        </div>
+      </div>
+      <div class="extra">
+        <span id="deviceState" class="muted small">Connecting…</span>
+        <span class="vol-icon">&#128266;</span>
+        <input id="volume" type="range" min="0" max="100" value="60" />
+      </div>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

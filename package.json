@@ -1,0 +1,25 @@
+{
+  "name": "tonearm",
+  "productName": "Tonearm",
+  "version": "1.0.0",
+  "description": "A lightweight desktop music player for your Spotify account",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "github:castlabs/electron-releases#v45.8.2+wvcdm",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "app.tonearm.player",
+    "productName": "Tonearm",
+    "electronDownload": {
+      "mirror": "https://github.com/castlabs/electron-releases/releases/download/v"
+    },
+    "files": ["main.js", "preload.js", "renderer/**"],
+    "win": { "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true }
+  }
+}

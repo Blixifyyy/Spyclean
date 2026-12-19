@@ -1,0 +1,469 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+const img = (images, size = 300) => {
+  if (!images || !images.length) return '';
+  const sorted = [...images].sort((a, b) => (a.width || 0) - (b.width || 0));
+  return (sorted.find((i) => (i.width || 0) >= size) || sorted[sorted.length - 1]).url;
+};
+const artists = (list) => (list || []).map((a) => a.name).join(', ');
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+
+// ---------------- Web API ----------------
+async function api(path, opts = {}) {
+  const token = await window.tonearm.getToken();
+  const res = await fetch(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`, {
+    ...opts,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 429) {
+    const wait = Number(res.headers.get('Retry-After') || 1) * 1000;
+    await new Promise((r) => setTimeout(r, wait));
+    return api(path, opts);
+  }
+  const text = await res.text();
+  const body = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+  if (!res.ok) {
+    const err = new Error((body && body.error && body.error.message) || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// Fetch every page of a paged endpoint (capped to keep things snappy).
+async function pages(path, max = 500) {
+  const out = [];
+  let next = path;
+  while (next && out.length < max) {
+    const page = await api(next);
+    out.push(...(page.items || []));
+    next = page.next;
+  }
+  return out;
+}
+
+// ---------------- state ----------------
+const state = {
+  deviceId: null,
+  player: null,
+  playback: null,      // last SDK state
+  stateAt: 0,          // when we got it (for smooth progress)
+  history: [],
+  current: null,       // current view descriptor
+  seeking: false,
+  repeat: 'off',
+  liked: false,
+};
+
+// ---------------- auth / boot ----------------
+async function boot() {
+  const s = await window.tonearm.status();
+  $('redirectUri').textContent = await window.tonearm.redirectUri();
+  $('clientId').value = s.clientId;
+  if (!s.drm) toast('Warning: this Electron build has no Widevine DRM, so playback will not work.');
+  if (s.loggedIn) {
+    try { await window.tonearm.getToken(); return startApp(); } catch { /* fall through to setup */ }
+  }
+  $('setup').classList.remove('hidden');
+}
+
+$('loginBtn').onclick = async () => {
+  const id = $('clientId').value.trim();
+  const msg = $('setupMsg');
+  if (!/^[0-9a-f]{32}$/i.test(id)) { msg.textContent = 'That does not look like a Client ID (32 hex characters).'; return; }
+  msg.textContent = '';
+  $('loginBtn').disabled = true;
+  $('loginBtn').textContent = 'Finish signing in in your browser…';
+  try {
+    await window.tonearm.setClientId(id);
+    await window.tonearm.login();
+    $('setup').classList.add('hidden');
+    startApp();
+  } catch (e) {
+    msg.textContent = e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+  } finally {
+    $('loginBtn').disabled = false;
+    $('loginBtn').textContent = 'Sign in with Spotify';
+  }
+};
+
+$('logoutBtn').onclick = async () => {
+  await window.tonearm.logout();
+  location.reload();
+};
+
+async function startApp() {
+  $('app').classList.remove('hidden');
+  loadSdk();
+  try {
+    const me = await api('/me');
+    $('userName').textContent = me.display_name || me.id;
+    if (me.product && me.product !== 'premium') toast('This account is not Premium, so in-app playback is unavailable.');
+  } catch (e) { toast(e.message); }
+  loadSidebar();
+  navigate({ type: 'home' }, false);
+}
+
+// ---------------- sidebar ----------------
+async function loadSidebar() {
+  try {
+    const lists = await pages('/me/playlists?limit=50', 300);
+    $('playlists').innerHTML = lists.filter(Boolean).map((p) =>
+      `<button class="pl-item" data-pl="${esc(p.id)}" title="${esc(p.name)}">${esc(p.name)}</button>`).join('')
+      || '<div class="muted small" style="padding:8px 12px">No playlists yet</div>';
+  } catch (e) { toast(`Playlists: ${e.message}`); }
+}
+$('playlists').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-pl]');
+  if (b) navigate({ type: 'playlist', id: b.dataset.pl });
+});
+document.querySelectorAll('[data-nav]').forEach((b) => {
+  b.onclick = () => navigate({ type: b.dataset.nav });
+});
+
+// ---------------- navigation ----------------
+function navigate(view, push = true) {
+  if (push && state.current) state.history.push(state.current);
+  state.current = view;
+  $('backBtn').disabled = state.history.length === 0;
+  document.querySelectorAll('[data-nav]').forEach((b) => b.classList.toggle('active', b.dataset.nav === view.type));
+  $('searchInput').classList.toggle('hidden', view.type !== 'search');
+  render(view);
+}
+$('backBtn').onclick = () => {
+  const prev = state.history.pop();
+  if (prev) { state.current = null; navigate(prev, false); }
+};
+
+const views = { home: renderHome, search: renderSearch, liked: renderLiked, playlist: renderPlaylist, album: renderAlbum, artist: renderArtist };
+async function render(view) {
+  const el = $('view');
+  el.scrollTop = 0;
+  el.innerHTML = '<div class="empty">Loading…</div>';
+  for (const k in tableData) delete tableData[k];
+  try {
+    await views[view.type](el, view);
+  } catch (e) {
+    if (state.current === view) el.innerHTML = `<div class="empty">Couldn't load this: ${esc(e.message)}</div>`;
+  }
+  markPlaying();
+}
+
+// ---------------- render helpers ----------------
+function card(item) {
+  const type = item.type;
+  const sub = type === 'album' ? artists(item.artists)
+    : type === 'playlist' ? `By ${item.owner?.display_name || 'unknown'}`
+    : type === 'artist' ? 'Artist'
+    : artists(item.artists);
+  const art = img(item.images || item.album?.images);
+  return `<button class="card ${type === 'artist' ? 'round' : ''}" data-open="${esc(type)}" data-id="${esc(item.id)}" data-uri="${esc(item.uri)}">
+    ${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : '<div class="ph"></div>'}
+    <div class="t">${esc(item.name)}</div><div class="s">${esc(sub)}</div></button>`;
+}
+function grid(title, items) {
+  items = (items || []).filter(Boolean);
+  if (!items.length) return '';
+  return `<h2 class="section">${esc(title)}</h2><div class="grid">${items.map(card).join('')}</div>`;
+}
+// What each rendered track table should play when clicked.
+const tableData = {};
+let tableSeq = 0;
+const playInfo = (table) => (table && tableData[table.dataset.key]) || {};
+function trackTable(tracks, { context, showAlbum = true, showArt = true } = {}) {
+  tracks = tracks.filter((t) => t && t.uri);
+  if (!tracks.length) return '<div class="empty">No tracks here.</div>';
+  const rows = tracks.map((t, i) => {
+    const art = showArt ? img(t.album?.images, 64) : '';
+    return `<tr class="row" data-uri="${esc(t.uri)}" data-index="${i}">
+      <td>${i + 1}</td>
+      <td><div class="tt">${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : ''}
+        <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${esc(artists(t.artists))}</div></div></div></td>
+      ${showAlbum ? `<td class="muted">${esc(t.album?.name || '')}</td>` : ''}
+      <td>${fmt(t.duration_ms)}</td></tr>`;
+  }).join('');
+  const key = String(++tableSeq);
+  tableData[key] = { context, uris: tracks.map((t) => t.uri) };
+  return `<table class="tracks" data-key="${key}"><thead><tr><th style="text-align:right">#</th><th>Title</th>${showAlbum ? '<th class="album">Album</th>' : ''}<th style="text-align:right">Time</th></tr></thead><tbody>${rows}</tbody></table>`;
+}
+function hero({ kind, title, sub, images, playAction }) {
+  const art = img(images, 300);
+  return `<div class="hero">${art ? `<img src="${esc(art)}" alt="">` : '<img alt="">'}
+    <div><div class="kind">${esc(kind)}</div><h1>${esc(title)}</h1><div class="muted">${sub}</div></div></div>
+    <div class="hero-actions"><button class="big-play" data-play="${esc(playAction)}" title="Play">&#9654;</button></div>`;
+}
+
+// Clicks inside the content area
+$('view').addEventListener('click', (e) => {
+  const open = e.target.closest('[data-open]');
+  if (open) {
+    const { open: type, id } = open.dataset;
+    if (type === 'track') return playUris([open.dataset.uri]);
+    return navigate({ type, id });
+  }
+  const big = e.target.closest('[data-play]');
+  if (big) {
+    if (big.dataset.play.startsWith('spotify:')) return playContext(big.dataset.play);
+    const p = playInfo($('view').querySelector('.tracks'));
+    if (p.uris) return playUris(p.uris);
+  }
+});
+$('view').addEventListener('dblclick', (e) => {
+  const row = e.target.closest('tr.row');
+  if (!row) return;
+  const p = playInfo(row.closest('.tracks'));
+  if (p.context) playContext(p.context, row.dataset.uri);
+  else playUris(p.uris || [row.dataset.uri], row.dataset.uri);
+});
+
+// ---------------- views ----------------
+async function renderHome(el, view) {
+  const [recent, top, albums] = await Promise.allSettled([
+    api('/me/player/recently-played?limit=30'),
+    api('/me/top/artists?limit=12&time_range=short_term'),
+    api('/me/albums?limit=12'),
+  ]);
+  if (state.current !== view) return;
+  const hour = new Date().getHours();
+  let html = `<h1 style="margin:8px 0 0">${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}</h1>`;
+  if (recent.status === 'fulfilled') {
+    const seen = new Set();
+    const tracks = recent.value.items.map((i) => i.track).filter((t) => !seen.has(t.id) && seen.add(t.id)).slice(0, 10);
+    if (tracks.length) html += `<h2 class="section">Recently played</h2>${trackTable(tracks)}`;
+  }
+  if (top.status === 'fulfilled') html += grid('Your top artists lately', top.value.items);
+  if (albums.status === 'fulfilled') html += grid('Saved albums', albums.value.items.map((i) => i.album));
+  el.innerHTML = html;
+}
+
+let searchTimer;
+$('searchInput').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => { if (state.current?.type === 'search') render(state.current); }, 300);
+});
+async function renderSearch(el, view) {
+  $('searchInput').focus();
+  const q = $('searchInput').value.trim();
+  if (!q) { el.innerHTML = '<div class="empty">Search for something to play.</div>'; return; }
+  const r = await api(`/search?${new URLSearchParams({ q, type: 'track,artist,album,playlist', limit: '10' })}`);
+  if (state.current !== view || $('searchInput').value.trim() !== q) return;
+  el.innerHTML =
+    (r.tracks?.items?.length ? `<h2 class="section">Songs</h2>${trackTable(r.tracks.items)}` : '') +
+    grid('Artists', r.artists?.items) +
+    grid('Albums', r.albums?.items) +
+    grid('Playlists', r.playlists?.items) || '<div class="empty">No results.</div>';
+}
+
+async function renderLiked(el, view) {
+  const items = await pages('/me/tracks?limit=50', 500);
+  if (state.current !== view) return;
+  const tracks = items.map((i) => i.track);
+  el.innerHTML = hero({ kind: 'Collection', title: 'Liked songs', sub: `${tracks.length} songs`, images: [], playAction: 'uris' })
+    + trackTable(tracks.slice(0, 500));
+}
+
+async function renderPlaylist(el, view) {
+  const pl = await api(`/playlists/${view.id}?fields=id,name,uri,images,owner(display_name),description,tracks(total),items(total)`);
+  // Newer API versions serve playlist entries at /items; older ones at /tracks.
+  let entries;
+  try { entries = await pages(`/playlists/${view.id}/items?limit=100`, 1000); }
+  catch { entries = await pages(`/playlists/${view.id}/tracks?limit=100`, 1000); }
+  if (state.current !== view) return;
+  const tracks = entries.map((e) => e.track || e.item).filter((t) => t && t.type !== 'episode');
+  const desc = pl.description ? ` · ${pl.description.replace(/<[^>]+>/g, '')}` : '';
+  el.innerHTML = hero({ kind: 'Playlist', title: pl.name, sub: `${esc(pl.owner?.display_name || '')} · ${tracks.length} songs${esc(desc)}`, images: pl.images, playAction: pl.uri })
+    + trackTable(tracks, { context: pl.uri });
+}
+
+async function renderAlbum(el, view) {
+  const al = await api(`/albums/${view.id}`);
+  let tracks = al.tracks.items;
+  if (al.tracks.next) tracks = tracks.concat(await pages(al.tracks.next, 500));
+  if (state.current !== view) return;
+  tracks = tracks.map((t) => ({ ...t, album: { name: al.name, images: al.images } }));
+  const year = (al.release_date || '').slice(0, 4);
+  el.innerHTML = hero({ kind: al.album_type || 'Album', title: al.name, sub: `${esc(artists(al.artists))} · ${esc(year)} · ${tracks.length} songs`, images: al.images, playAction: al.uri })
+    + trackTable(tracks, { context: al.uri, showAlbum: false, showArt: false });
+}
+
+async function renderArtist(el, view) {
+  const [ar, top, albums] = await Promise.allSettled([
+    api(`/artists/${view.id}`),
+    api(`/artists/${view.id}/top-tracks`),
+    api(`/artists/${view.id}/albums?include_groups=album,single&limit=24`),
+  ]);
+  if (state.current !== view) return;
+  if (ar.status !== 'fulfilled') throw ar.reason;
+  const a = ar.value;
+  let html = hero({ kind: 'Artist', title: a.name, sub: a.genres?.slice(0, 3).map(esc).join(', ') || '', images: a.images, playAction: a.uri });
+  if (top.status === 'fulfilled' && top.value.tracks?.length) html += `<h2 class="section">Popular</h2>${trackTable(top.value.tracks.slice(0, 10))}`;
+  if (albums.status === 'fulfilled') html += grid('Discography', albums.value.items);
+  el.innerHTML = html;
+}
+
+// ---------------- playback ----------------
+function loadSdk() {
+  window.onSpotifyWebPlaybackSDKReady = () => {
+    const player = new Spotify.Player({
+      name: 'Tonearm',
+      getOAuthToken: (cb) => window.tonearm.getToken().then(cb).catch((e) => toast(e.message)),
+      volume: Number($('volume').value) / 100,
+    });
+    state.player = player;
+    player.addListener('ready', async ({ device_id }) => {
+      state.deviceId = device_id;
+      $('deviceState').textContent = 'Playing on Tonearm';
+      // Make this app the active device, without starting music.
+      try { await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [device_id], play: false }) }); } catch {}
+    });
+    player.addListener('not_ready', () => { $('deviceState').textContent = 'Player offline'; });
+    player.addListener('player_state_changed', onPlayerState);
+    player.addListener('initialization_error', ({ message }) => toast(`Player: ${message}`));
+    player.addListener('authentication_error', ({ message }) => toast(`Auth: ${message}`));
+    player.addListener('account_error', () => toast('In-app playback needs Spotify Premium.'));
+    player.addListener('playback_error', ({ message }) => toast(`Playback: ${message}`));
+    player.connect();
+  };
+  const s = document.createElement('script');
+  s.src = 'https://sdk.scdn.co/spotify-player.js';
+  s.onerror = () => toast('Could not load the Spotify player. Check your connection.');
+  document.head.appendChild(s);
+}
+
+async function startPlayback(body) {
+  if (!state.deviceId) return toast('The player is still starting. Try again in a moment.');
+  try {
+    await api(`/me/player/play?device_id=${state.deviceId}`, { method: 'PUT', body: JSON.stringify(body) });
+  } catch (e) { toast(e.message); }
+}
+function playContext(contextUri, trackUri) {
+  return startPlayback(trackUri ? { context_uri: contextUri, offset: { uri: trackUri } } : { context_uri: contextUri });
+}
+function playUris(uris, startUri) {
+  return startPlayback(startUri ? { uris, offset: { uri: startUri } } : { uris });
+}
+
+async function onPlayerState(s) {
+  const prevUri = state.playback?.track_window?.current_track?.uri;
+  state.playback = s;
+  state.stateAt = performance.now();
+  if (!s) return;
+  const t = s.track_window.current_track;
+  $('playBtn').innerHTML = s.paused ? '&#9654;' : '&#10074;&#10074;';
+  $('npTitle').textContent = t?.name || 'Nothing playing';
+  $('npArtist').textContent = artists(t?.artists);
+  const art = img(t?.album?.images, 64);
+  if (art) $('npArt').src = art; else $('npArt').removeAttribute('src');
+  $('durTime').textContent = fmt(s.duration);
+  $('shuffleBtn').classList.toggle('on', s.shuffle);
+  state.repeat = ['off', 'context', 'track'][s.repeat_mode] || 'off';
+  $('repeatBtn').classList.toggle('on', state.repeat !== 'off');
+  $('repeatBtn').innerHTML = state.repeat === 'track' ? '&#8635;<sup style="font-size:9px">1</sup>' : '&#8635;';
+  document.title = t ? `${t.name} · ${artists(t.artists)}` : 'Tonearm';
+  updateMediaSession(t, s);
+  if (t && t.uri !== prevUri) { markPlaying(); refreshLiked(t); }
+}
+
+function markPlaying() {
+  const uri = state.playback?.track_window?.current_track?.uri;
+  document.querySelectorAll('tr.row').forEach((r) => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
+}
+
+async function refreshLiked(track) {
+  const id = track.id || track.uri.split(':').pop();
+  try {
+    const [liked] = await api(`/me/tracks/contains?ids=${id}`);
+    state.liked = !!liked;
+  } catch { state.liked = false; }
+  $('likeBtn').classList.toggle('on', state.liked);
+  $('likeBtn').innerHTML = state.liked ? '&#9829;' : '&#9825;';
+}
+$('likeBtn').onclick = async () => {
+  const t = state.playback?.track_window?.current_track;
+  if (!t) return;
+  const id = t.id || t.uri.split(':').pop();
+  try {
+    await api(`/me/tracks?ids=${id}`, { method: state.liked ? 'DELETE' : 'PUT' });
+    toast(state.liked ? 'Removed from Liked songs' : 'Added to Liked songs');
+    refreshLiked(t);
+  } catch (e) { toast(e.message); }
+};
+
+// Smooth progress bar between SDK updates
+function tick() {
+  const s = state.playback;
+  if (s && !state.seeking) {
+    const pos = Math.min(s.duration, s.position + (s.paused ? 0 : performance.now() - state.stateAt));
+    $('seek').value = s.duration ? Math.round((pos / s.duration) * 1000) : 0;
+    $('posTime').textContent = fmt(pos);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+$('seek').addEventListener('input', () => {
+  state.seeking = true;
+  const s = state.playback;
+  if (s) $('posTime').textContent = fmt((Number($('seek').value) / 1000) * s.duration);
+});
+$('seek').addEventListener('change', async () => {
+  const s = state.playback;
+  if (s && state.player) await state.player.seek(Math.round((Number($('seek').value) / 1000) * s.duration));
+  state.seeking = false;
+});
+$('volume').addEventListener('input', () => state.player?.setVolume(Number($('volume').value) / 100));
+
+const controls = {
+  toggle: () => state.player?.togglePlay(),
+  next: () => state.player?.nextTrack(),
+  prev: () => state.player?.previousTrack(),
+};
+$('playBtn').onclick = controls.toggle;
+$('nextBtn').onclick = controls.next;
+$('prevBtn').onclick = controls.prev;
+$('shuffleBtn').onclick = async () => {
+  const on = !state.playback?.shuffle;
+  try { await api(`/me/player/shuffle?state=${on}&device_id=${state.deviceId}`, { method: 'PUT' }); } catch (e) { toast(e.message); }
+};
+$('repeatBtn').onclick = async () => {
+  const next = { off: 'context', context: 'track', track: 'off' }[state.repeat];
+  try { await api(`/me/player/repeat?state=${next}&device_id=${state.deviceId}`, { method: 'PUT' }); } catch (e) { toast(e.message); }
+};
+
+// Hardware media keys (from main process) + Windows media overlay
+window.tonearm.onMedia((action) => controls[action]?.());
+function updateMediaSession(t, s) {
+  if (!('mediaSession' in navigator) || !t) return;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title: t.name, artist: artists(t.artists), album: t.album?.name || '',
+    artwork: (t.album?.images || []).map((i) => ({ src: i.url, sizes: `${i.width || 300}x${i.height || 300}` })),
+  });
+  navigator.mediaSession.playbackState = s.paused ? 'paused' : 'playing';
+}
+if ('mediaSession' in navigator) {
+  navigator.mediaSession.setActionHandler('play', controls.toggle);
+  navigator.mediaSession.setActionHandler('pause', controls.toggle);
+  navigator.mediaSession.setActionHandler('nexttrack', controls.next);
+  navigator.mediaSession.setActionHandler('previoustrack', controls.prev);
+}
+
+// Space bar = play/pause (unless typing)
+document.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+    e.preventDefault();
+    controls.toggle();
+  }
+});
+
+boot();
