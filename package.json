@@ -9,7 +9,7 @@
     "dist": "electron-builder --win"
   },
   "devDependencies": {
-    "electron": "github:castlabs/electron-releases#v45.8.2+wvcdm",
+    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
     "electron-builder": "^26.0.0"
   },
   "build": {
