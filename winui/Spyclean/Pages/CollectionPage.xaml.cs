@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -38,8 +39,8 @@ public sealed partial class CollectionPage : Page
             ErrorText.Text = $"Couldn't load this: {ex.Message}";
             ErrorText.Visibility = Visibility.Visible;
         }
-        Loading.IsActive = false;
-        Loading.Visibility = Visibility.Collapsed;
+        LoadingRing.IsActive = false;
+        LoadingRing.Visibility = Visibility.Collapsed;
     }
 
     void Header(string kind, string title, string subtitle, string? image)

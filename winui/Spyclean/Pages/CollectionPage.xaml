@@ -33,7 +33,7 @@
                         </StackPanel>
                     </StackPanel>
                 </Grid>
-                <ProgressRing x:Name="Loading" IsActive="True" HorizontalAlignment="Left" />
+                <ProgressRing x:Name="LoadingRing" IsActive="True" HorizontalAlignment="Left" />
                 <TextBlock x:Name="TracksHeader" Text="Popular" Style="{StaticResource SubtitleTextBlockStyle}" Visibility="Collapsed" />
                 <TextBlock x:Name="ErrorText" Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>

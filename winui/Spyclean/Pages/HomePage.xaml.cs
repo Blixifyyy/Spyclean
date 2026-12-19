@@ -48,8 +48,8 @@ public sealed partial class HomePage : Page
                 AlbumsHeader.Visibility = albums.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             }
             catch { }
-            Loading.IsActive = false;
-            Loading.Visibility = Visibility.Collapsed;
+            LoadingRing.IsActive = false;
+            LoadingRing.Visibility = Visibility.Collapsed;
         };
     }
 }

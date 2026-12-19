@@ -9,7 +9,7 @@
                 <TransitionCollection><EntranceThemeTransition IsStaggeringEnabled="True" /></TransitionCollection>
             </StackPanel.ChildrenTransitions>
             <TextBlock x:Name="Greeting" Style="{StaticResource TitleLargeTextBlockStyle}" Margin="0,0,0,8" />
-            <ProgressRing x:Name="Loading" IsActive="True" HorizontalAlignment="Left" />
+            <ProgressRing x:Name="LoadingRing" IsActive="True" HorizontalAlignment="Left" />
 
             <TextBlock x:Name="RecentHeader" Text="Recently played" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,12,0,4" Visibility="Collapsed" />
             <ListView x:Name="RecentList" />
