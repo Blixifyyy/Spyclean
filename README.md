@@ -1,4 +1,4 @@
-# Tonearm
+# Spyclean
 
 A lightweight Windows desktop player for your Spotify account (Premium needed for in-app playback).
 Search, Liked songs, your playlists, albums, artists, a now-playing bar with seek/volume/shuffle/repeat,
@@ -12,11 +12,11 @@ like/unlike, media keys, the Windows media overlay, and Space to play/pause.
 5. Open the app's **Settings** and copy the **Client ID**. No client secret is needed (the app uses PKCE).
 
 ## 2. Get the app
-This is the **Rust (Tauri)** version of Tonearm, on the `rust` branch. The Electron version lives on `main`.
+This is the **Rust (Tauri)** version of Spyclean, on the `rust` branch. The Electron version lives on `main`.
 
 Download the newest **pre-release** named "Rust/Tauri" from this repo's Releases page:
-- `Tonearm_x.x.x_x64-setup.exe` installs it, or
-- `Tonearm-x.x.x-portable.exe` runs without installing.
+- `Spyclean_x.x.x_x64-setup.exe` installs it, or
+- `Spyclean-x.x.x-portable.exe` runs without installing.
 
 GitHub builds these automatically on every push to the `rust` branch
 (`.github/workflows/build-windows.yml`). Windows SmartScreen may warn because the app isn't
@@ -26,9 +26,9 @@ The installer is about 5 MB, much smaller than the Electron version, because Tau
 Microsoft Edge WebView2 engine that's already built into Windows.
 
 ## How playback works here
-Tonearm first checks whether the window can play Spotify's copy-protected (Widevine) audio.
-- **If it can**, music plays inside Tonearm.
-- **If it can't** (WebView2 may not include Widevine), Tonearm switches to **remote-control mode**:
+Spyclean first checks whether the window can play Spotify's copy-protected (Widevine) audio.
+- **If it can**, music plays inside Spyclean.
+- **If it can't** (WebView2 may not include Widevine), Spyclean switches to **remote-control mode**:
   it controls Spotify on your phone, PC app or speaker. Pick the device from the menu at the
   bottom right. **Settings → Playback check** shows which mode you're in.
 
@@ -49,5 +49,5 @@ Install Rust (https://rustup.rs) and Node.js 20+, then in this folder run:
   Add other people under the app's **User Management** in the dashboard.
 - Some Spotify-curated/algorithmic playlists aren't available to new developer apps. They show an error
   instead of tracks.
-- Your sign-in token is stored in Windows Credential Manager (entry "Tonearm").
+- Your sign-in token is stored in Windows Credential Manager (entry "Spyclean").
   **Sign out** clears it.

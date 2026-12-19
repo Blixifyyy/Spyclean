@@ -21,7 +21,7 @@ function toast(msg) {
 
 // ---------------- Web API ----------------
 async function api(path, opts = {}) {
-  const token = await window.tonearm.getToken();
+  const token = await window.spyclean.getToken();
   const res = await fetch(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`, {
     ...opts,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -54,8 +54,8 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false }, JSON.parse(localStorage.getItem('tonearm.prefs') || '{}'));
-const savePrefs = () => localStorage.setItem('tonearm.prefs', JSON.stringify(prefs));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 
 // ---------------- state ----------------
@@ -73,12 +73,12 @@ const state = {
 
 // ---------------- auth / boot ----------------
 async function boot() {
-  const s = await window.tonearm.status();
-  $('redirectUri').textContent = await window.tonearm.redirectUri();
+  const s = await window.spyclean.status();
+  $('redirectUri').textContent = await window.spyclean.redirectUri();
   $('clientId').value = s.clientId;
   if (!s.drm) toast('Warning: this Electron build has no Widevine DRM, so playback will not work.');
   if (s.loggedIn) {
-    try { await window.tonearm.getToken(); return startApp(); } catch { /* fall through to setup */ }
+    try { await window.spyclean.getToken(); return startApp(); } catch { /* fall through to setup */ }
   }
   $('setup').classList.remove('hidden');
 }
@@ -91,8 +91,8 @@ $('loginBtn').onclick = async () => {
   $('loginBtn').disabled = true;
   $('loginBtn').textContent = 'Finish signing in in your browser…';
   try {
-    await window.tonearm.setClientId(id);
-    await window.tonearm.login();
+    await window.spyclean.setClientId(id);
+    await window.spyclean.login();
     $('setup').classList.add('hidden');
     startApp();
   } catch (e) {
@@ -104,15 +104,15 @@ $('loginBtn').onclick = async () => {
 };
 
 $('logoutBtn').onclick = async () => {
-  await window.tonearm.logout();
+  await window.spyclean.logout();
   location.reload();
 };
 
 async function startApp() {
   $('app').classList.remove('hidden');
-  if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Tonearm.');
+  if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
   else if (await drmStatus()) loadSdk();
-  else startRemote('This window can\'t play Spotify audio itself, so Tonearm is controlling your other Spotify devices.');
+  else startRemote('This window can\'t play Spotify audio itself, so Spyclean is controlling your other Spotify devices.');
   try {
     const me = await api('/me');
     $('userName').textContent = me.display_name || me.id;
@@ -331,7 +331,7 @@ async function drmStatus() {
 
 async function renderSettings(el, view) {
   const [info, status, drm, me] = await Promise.all([
-    window.tonearm.appInfo(), window.tonearm.status(), drmStatus(), api('/me').catch(() => null),
+    window.spyclean.appInfo(), window.spyclean.status(), drmStatus(), api('/me').catch(() => null),
   ]);
   if (state.current !== view) return;
   const pill = (ok, yes, no) => `<span class="pill ${ok ? 'ok' : 'bad'}">${ok ? yes : no}</span>`;
@@ -347,34 +347,34 @@ async function renderSettings(el, view) {
     </div>
 
     <div class="set-group"><h3>Playback</h3>
-      <div class="set-row"><div><div class="lbl">Default volume</div><div class="hint">Used each time Tonearm opens.</div></div>
+      <div class="set-row"><div><div class="lbl">Default volume</div><div class="hint">Used each time Spyclean opens.</div></div>
         <input type="range" id="setVolume" min="0" max="100" value="${prefs.volume}"></div>
       <div class="set-row"><div><div class="lbl">Take over playback on launch</div>
-        <div class="hint">Switch Spotify playback to Tonearm when it opens, instead of leaving it on your phone or other device.</div></div>
+        <div class="hint">Switch Spotify playback to Spyclean when it opens, instead of leaving it on your phone or other device.</div></div>
         <label class="switch"><input type="checkbox" id="setTakeOver" ${prefs.takeOver ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Play through the Spotify app (for lossless)</div>
-        <div class="hint">Tonearm becomes a remote for the official Spotify app, which does the playing. For lossless, open Spotify's Settings → Audio quality and set streaming quality to Lossless. Keep Spotify open in the background.</div></div>
+        <div class="hint">Spyclean becomes a remote for the official Spotify app, which does the playing. For lossless, open Spotify's Settings → Audio quality and set streaming quality to Lossless. Keep Spotify open in the background.</div></div>
         <label class="switch"><input type="checkbox" id="setSpotifyApp" ${prefs.useSpotifyApp ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Audio quality</div>
-        <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Tonearm uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
+        <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
     <div class="set-group"><h3>Playback check</h3>
       <div class="set-row"><div><div class="lbl">Widevine DRM</div><div class="hint">Needed to play anything at all.</div></div>
         ${pill(drm, 'Available', 'Missing')}</div>
-      <div class="set-row"><div><div class="lbl">Tonearm player</div><div class="hint">${state.remote ? 'Remote-control mode: playing on your other Spotify devices.' : state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
+      <div class="set-row"><div><div class="lbl">Spyclean player</div><div class="hint">${state.remote ? 'Remote-control mode: playing on your other Spotify devices.' : state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
         ${state.remote ? '<span class="pill">Remote</span>' : pill(!!state.deviceId, 'Connected', 'Offline')}</div>
       <div class="set-row"><div><div class="lbl">Last playback error</div>
         <div class="hint">${state.lastPlaybackError ? esc(state.lastPlaybackError) + ' — if this mentions DRM, EME or a key system, the build needs Widevine signing (see README).' : 'None so far.'}</div></div></div>
     </div>
 
     <div class="set-group"><h3>App</h3>
-      <div class="set-row"><div><div class="lbl">Start Tonearm when Windows starts</div></div>
+      <div class="set-row"><div><div class="lbl">Start Spyclean when Windows starts</div></div>
         <label class="switch"><input type="checkbox" id="setLogin" ${info.openAtLogin ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Spotify Client ID</div><div class="hint"><code>${esc(status.clientId)}</code></div></div>
         <button class="btn ghost" id="setClient">Change…</button></div>
       <div class="set-row"><div><div class="lbl">Version</div></div>
-        <span class="muted small">Tonearm ${esc(info.version)} · Electron ${esc(info.electron)}</span></div>
+        <span class="muted small">Spyclean ${esc(info.version)} · Electron ${esc(info.electron)}</span></div>
     </div>
   </div>`;
 
@@ -389,10 +389,10 @@ async function renderSettings(el, view) {
     toast('Switching playback mode…');
     setTimeout(() => location.reload(), 600);
   };
-  $('setLogin').onchange = async (e) => { e.target.checked = await window.tonearm.setOpenAtLogin(e.target.checked); };
+  $('setLogin').onchange = async (e) => { e.target.checked = await window.spyclean.setOpenAtLogin(e.target.checked); };
   $('setClient').onclick = async () => {
     if (!confirm('Changing the Client ID signs you out. Continue?')) return;
-    await window.tonearm.logout();
+    await window.spyclean.logout();
     location.reload();
   };
 }
@@ -401,14 +401,14 @@ async function renderSettings(el, view) {
 function loadSdk() {
   window.onSpotifyWebPlaybackSDKReady = () => {
     const player = new Spotify.Player({
-      name: 'Tonearm',
-      getOAuthToken: (cb) => window.tonearm.getToken().then(cb).catch((e) => toast(e.message)),
+      name: 'Spyclean',
+      getOAuthToken: (cb) => window.spyclean.getToken().then(cb).catch((e) => toast(e.message)),
       volume: Number($('volume').value) / 100,
     });
     state.player = player;
     player.addListener('ready', async ({ device_id }) => {
       state.deviceId = device_id;
-      $('deviceState').textContent = 'Playing on Tonearm';
+      $('deviceState').textContent = 'Playing on Spyclean';
       // Make this app the active device, without starting music (can be turned off in Settings).
       if (prefs.takeOver) {
         try { await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [device_id], play: false }) }); } catch {}
@@ -445,7 +445,7 @@ async function startPlayback(body) {
 }
 
 // ---------------- remote-control mode ----------------
-// Used when this window can't play protected audio: Tonearm drives another
+// Used when this window can't play protected audio: Spyclean drives another
 // Spotify device (phone, PC app, speaker) through the Web API instead.
 async function startRemote(reason) {
   if (state.remote) return;
@@ -516,7 +516,7 @@ async function onPlayerState(s) {
   state.repeat = ['off', 'context', 'track'][s.repeat_mode] || 'off';
   $('repeatBtn').classList.toggle('on', state.repeat !== 'off');
   $('repeatBtn').innerHTML = state.repeat === 'track' ? '&#8635;<sup style="font-size:9px">1</sup>' : '&#8635;';
-  document.title = t ? `${t.name} · ${artists(t.artists)}` : 'Tonearm';
+  document.title = t ? `${t.name} · ${artists(t.artists)}` : 'Spyclean';
   updateMediaSession(t, s);
   if (t && t.uri !== prevUri) { markPlaying(); refreshLiked(t); }
 }
@@ -600,7 +600,7 @@ $('repeatBtn').onclick = async () => {
 };
 
 // Hardware media keys (from main process) + Windows media overlay
-window.tonearm.onMedia((action) => controls[action]?.());
+window.spyclean.onMedia((action) => controls[action]?.());
 function updateMediaSession(t, s) {
   if (!('mediaSession' in navigator) || !t) return;
   navigator.mediaSession.metadata = new MediaMetadata({

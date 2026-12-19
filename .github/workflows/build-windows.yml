@@ -30,10 +30,10 @@ jobs:
       - name: Keep build files
         uses: actions/upload-artifact@v4
         with:
-          name: Tonearm-rust-windows
+          name: Spyclean-rust-windows
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/tonearm.exe
+            src-tauri/target/release/spyclean.exe
 
       # Published as a pre-release so it never replaces the main (Electron) app's latest release.
       - name: Publish pre-release
@@ -43,8 +43,8 @@ jobs:
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           TAG="rust-v${VERSION}-build.${GITHUB_RUN_NUMBER}"
-          cp src-tauri/target/release/tonearm.exe "Tonearm-${VERSION}-portable.exe"
-          gh release create "$TAG" src-tauri/target/release/bundle/nsis/*.exe "Tonearm-${VERSION}-portable.exe" \
+          cp src-tauri/target/release/spyclean.exe "Spyclean-${VERSION}-portable.exe"
+          gh release create "$TAG" src-tauri/target/release/bundle/nsis/*.exe "Spyclean-${VERSION}-portable.exe" \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Tonearm ${VERSION} — Rust/Tauri (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Rust/Tauri build. If Settings → Playback check shows Widevine as Missing, Tonearm runs in remote-control mode and plays on your other Spotify devices."
+            --title "Spyclean ${VERSION} — Rust/Tauri (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Rust/Tauri build. If Settings → Playback check shows Widevine as Missing, Spyclean runs in remote-control mode and plays on your other Spotify devices."

@@ -1,13 +1,13 @@
-// Connects the interface to Tonearm's Rust side when running under Tauri.
-// (Under Electron, preload.js defines window.tonearm instead.)
+// Connects the interface to Spyclean's Rust side when running under Tauri.
+// (Under Electron, preload.js defines window.spyclean instead.)
 (() => {
-  if (window.tonearm || !window.__TAURI__) return;
+  if (window.spyclean || !window.__TAURI__) return;
   const { invoke } = window.__TAURI__.core;
   const { listen } = window.__TAURI__.event;
   // Rust commands reject with plain strings; turn them into Errors like the rest of the app expects.
   const call = (cmd, args) => invoke(cmd, args).catch((e) => { throw new Error(typeof e === 'string' ? e : e?.message || String(e)); });
   document.documentElement.classList.add('native-frame');
-  window.tonearm = {
+  window.spyclean = {
     status: () => call('auth_status'),
     setClientId: (id) => call('auth_set_client_id', { id }),
     login: () => call('auth_login'),

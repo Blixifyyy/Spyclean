@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tonearm",
+  "productName": "Spyclean",
   "version": "1.0.1",
-  "identifier": "app.tonearm.player",
+  "identifier": "app.spyclean.player",
   "build": {
     "frontendDist": "../renderer"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Tonearm",
+        "title": "Spyclean",
         "width": 1280,
         "height": 820,
         "minWidth": 900,

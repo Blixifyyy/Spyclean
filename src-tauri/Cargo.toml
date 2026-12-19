@@ -1,11 +1,11 @@
 [package]
-name = "tonearm"
+name = "spyclean"
 version = "1.0.1"
 description = "A lightweight desktop player for your Spotify account"
 edition = "2021"
 
 [lib]
-name = "tonearm_lib"
+name = "spyclean_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

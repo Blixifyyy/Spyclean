@@ -1,4 +1,4 @@
-//! Tonearm's native side: Spotify sign-in (Authorization Code + PKCE through a
+//! Spyclean's native side: Spotify sign-in (Authorization Code + PKCE through a
 //! loopback redirect), token refresh, secure token storage, media keys and
 //! launch-at-startup. The interface itself lives in ../renderer.
 
@@ -22,7 +22,7 @@ use tokio::{
 
 const REDIRECT_PORT: u16 = 8898;
 const REDIRECT_URI: &str = "http://127.0.0.1:8898/callback";
-const KEYRING_SERVICE: &str = "Tonearm";
+const KEYRING_SERVICE: &str = "Spyclean";
 const KEYRING_USER: &str = "spotify-refresh-token";
 const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state \
 user-modify-playback-state user-read-currently-playing user-read-recently-played user-top-read \
@@ -162,7 +162,7 @@ async fn wait_for_callback(listener: TcpListener, expected_state: &str) -> Resul
         let ok = code.is_some() && q("state").as_deref() == Some(expected_state);
         let err = q("error").unwrap_or_else(|| "State mismatch".into());
         let (title, text) = if ok {
-            ("Signed in to Tonearm", "You can close this tab and go back to the app.".to_string())
+            ("Signed in to Spyclean", "You can close this tab and go back to the app.".to_string())
         } else {
             ("Sign-in failed", html_escape(&err))
         };
@@ -368,5 +368,5 @@ pub fn run() {
             app_set_open_at_login,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Tonearm");
+        .expect("error while running Spyclean");
 }
