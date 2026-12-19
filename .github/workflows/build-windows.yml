@@ -1,8 +1,8 @@
-name: Build Windows app
+name: Build Windows app (Rust / Tauri)
 
 on:
   push:
-    branches: [main]
+    branches: [rust]
   workflow_dispatch:
 
 permissions:
@@ -14,76 +14,38 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      # Spotify audio needs Widevine DRM, which only castLabs' Electron build includes.
-      # Look up their newest stable Widevine release so nobody has to find it by hand.
-      - name: Pick newest castLabs Electron with Widevine
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ALL=$(gh api 'repos/castlabs/electron-releases/releases?per_page=100' \
-                 -q '.[] | select(.draft == false) | "\(.tag_name) \(.prerelease)"' || true)
-          echo "Recent castLabs releases:"; echo "$ALL" | head -n 15
-          # Widevine builds are tagged "+wvcus" (formerly "+wvcdm"). Take the highest stable version.
-          TAG=$(echo "$ALL" | awk '$2=="false" && $1 ~ /\+wvc/ {print $1}' | sort -V | tail -n 1)
-          if [ -z "$TAG" ]; then echo "::error::No castLabs Widevine release found"; exit 1; fi
-          echo "Using castLabs Electron $TAG"
-          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.devDependencies.electron='github:castlabs/electron-releases#'+process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2))" "$TAG"
-          echo "ELECTRON_TAG=$TAG" >> "$GITHUB_ENV"
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      # Log in to castLabs EVS (free) so the app can be Widevine VMP-signed.
-      # Needs repository secrets EVS_ACCOUNT_NAME and EVS_PASSWD; see README.
-      - name: Log in to castLabs EVS
-        shell: bash
-        env:
-          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
-          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-        run: |
-          if [ -z "$EVS_ACCOUNT_NAME" ] || [ -z "$EVS_PASSWD" ]; then
-            echo "::warning::No castLabs EVS secrets set, so the app won't be VMP-signed and Spotify playback will likely fail."
-            exit 0
-          fi
-          python -m pip install --upgrade castlabs-evs
-          python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
-          echo "EVS_SIGN=1" >> "$GITHUB_ENV"
-
-      - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Build installer and portable exe
-        shell: bash
-        run: |
-          # Package with the castLabs Electron that npm already installed, if we can find it.
-          EXE=$(node -p "require('electron')" 2>/dev/null || true)
-          echo "Installed Electron binary: $EXE"
-          ARGS=()
-          if [ -n "$EXE" ] && [ -f "$EXE" ]; then ARGS+=("-c.electronDist=$(dirname "$EXE")"); fi
-          npx electron-builder --win --publish never "${ARGS[@]}"
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Build installer
+        run: npx --yes @tauri-apps/cli@2 build
 
       - name: Keep build files
         uses: actions/upload-artifact@v4
         with:
-          name: Spyclean-windows
-          path: dist/*.exe
+          name: Spyclean-rust-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/spyclean.exe
 
-      - name: Publish release
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+      # Published as a pre-release so it never replaces the main (Electron) app's latest release.
+      # No --target: GitHub won't let the build token tag a commit whose workflow files differ from main's.
+      - name: Publish pre-release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION=$(node -p "require('./package.json').version")
-          TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" dist/*.exe \
-            --title "Spyclean ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Windows build using castLabs Electron ${ELECTRON_TAG}. VMP-signed: ${EVS_SIGN:-no}. Download **Spyclean Setup** to install, or the other .exe to run without installing."
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG="rust-v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+          cp src-tauri/target/release/spyclean.exe "Spyclean-${VERSION}-portable.exe"
+          gh release create "$TAG" src-tauri/target/release/bundle/nsis/*.exe "Spyclean-${VERSION}-portable.exe" \
+            --prerelease \
+            --title "Spyclean ${VERSION} — Rust/Tauri (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Rust/Tauri build from the rust branch (commit ${GITHUB_SHA:0:7}). If Settings → Playback check shows Widevine as Missing, Spyclean runs in remote-control mode and plays on your other Spotify devices."
