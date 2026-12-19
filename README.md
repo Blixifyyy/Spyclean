@@ -41,9 +41,18 @@ The automatic build fills in the newest version itself. If you build locally and
 says the tag in `package.json` doesn't exist, copy the version from the latest release notes on
 this repo's Releases page into the `electron` line of `package.json`.
 
-If playback fails with a DRM / EME error, the build may need Widevine VMP signing. castLabs offers it
-free through their EVS tool: `pip install castlabs-evs`, run `python -m castlabs_evs.account signup`, then
-`python -m castlabs_evs.vmp sign-pkg dist\win-unpacked` after building.
+## Making playback work: Widevine signing (one-time, about 5 minutes)
+Spotify only plays protected audio in apps that castLabs has Widevine "VMP"-signed. Signing is free,
+but needs a castLabs EVS account. GitHub creates the account and signs every build for you:
+
+1. In this repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
+   - `EVS_ACCOUNT_NAME`: a username you choose for castLabs (letters and numbers)
+   - `EVS_PASSWD`: a new password for that account (8+ characters with upper and lower case, a number and a symbol)
+   - `EVS_EMAIL`: your email address (castLabs sends a confirmation code there)
+2. Go to **Actions → castLabs EVS account (one-time setup) → Run workflow**, leave the step as **signup**, and run it.
+3. Check your email for the castLabs code. Run the same workflow again with step **confirm** and paste the code.
+4. Go to **Actions → Build Windows app → Run workflow**. The new release's notes say **VMP-signed: 1**.
+   Install that version.
 
 ## Notes
 - Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).

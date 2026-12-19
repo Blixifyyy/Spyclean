@@ -35,6 +35,26 @@ jobs:
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('package.json'));p.devDependencies.electron='github:castlabs/electron-releases#'+process.argv[1];fs.writeFileSync('package.json',JSON.stringify(p,null,2))" "$TAG"
           echo "ELECTRON_TAG=$TAG" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Log in to castLabs EVS (free) so the app can be Widevine VMP-signed.
+      # Needs repository secrets EVS_ACCOUNT_NAME and EVS_PASSWD; see README.
+      - name: Log in to castLabs EVS
+        shell: bash
+        env:
+          EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+          EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+        run: |
+          if [ -z "$EVS_ACCOUNT_NAME" ] || [ -z "$EVS_PASSWD" ]; then
+            echo "::warning::No castLabs EVS secrets set, so the app won't be VMP-signed and Spotify playback will likely fail."
+            exit 0
+          fi
+          python -m pip install --upgrade castlabs-evs
+          python -m castlabs_evs.account -n reauth -A "$EVS_ACCOUNT_NAME" -P "$EVS_PASSWD"
+          echo "EVS_SIGN=1" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: npm install --no-audit --no-fund
 
@@ -66,4 +86,4 @@ jobs:
           TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
           gh release create "$TAG" dist/*.exe \
             --title "Tonearm ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Windows build using castLabs Electron ${ELECTRON_TAG}. Download **Tonearm Setup** to install, or the other .exe to run without installing."
+            --notes "Windows build using castLabs Electron ${ELECTRON_TAG}. VMP-signed: ${EVS_SIGN:-no}. Download **Tonearm Setup** to install, or the other .exe to run without installing."
