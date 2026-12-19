@@ -137,6 +137,12 @@ ipcMain.handle('auth:login', () => login());
 ipcMain.handle('auth:logout', () => { access = null; saveRefreshToken(null); return true; });
 ipcMain.handle('auth:token', () => getToken());
 ipcMain.handle('auth:redirectUri', () => REDIRECT_URI);
+ipcMain.handle('app:info', () => ({
+  version: app.getVersion(),
+  electron: process.versions.electron,
+  openAtLogin: app.getLoginItemSettings().openAtLogin,
+}));
+ipcMain.handle('app:setOpenAtLogin', (_e, on) => { app.setLoginItemSettings({ openAtLogin: !!on }); return !!on; });
 
 // ---------- window ----------
 function createWindow() {

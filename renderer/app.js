@@ -53,6 +53,11 @@ async function pages(path, max = 500) {
   return out;
 }
 
+// ---------------- preferences ----------------
+const prefs = Object.assign({ volume: 60, takeOver: true }, JSON.parse(localStorage.getItem('tonearm.prefs') || '{}'));
+const savePrefs = () => localStorage.setItem('tonearm.prefs', JSON.stringify(prefs));
+$('volume').value = prefs.volume;
+
 // ---------------- state ----------------
 const state = {
   deviceId: null,
@@ -146,7 +151,7 @@ $('backBtn').onclick = () => {
   if (prev) { state.current = null; navigate(prev, false); }
 };
 
-const views = { home: renderHome, search: renderSearch, liked: renderLiked, playlist: renderPlaylist, album: renderAlbum, artist: renderArtist };
+const views = { settings: renderSettings, home: renderHome, search: renderSearch, liked: renderLiked, playlist: renderPlaylist, album: renderAlbum, artist: renderArtist };
 async function render(view) {
   const el = $('view');
   el.scrollTop = 0;
@@ -312,6 +317,76 @@ async function renderArtist(el, view) {
   el.innerHTML = html;
 }
 
+async function drmStatus() {
+  try {
+    await navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{
+      initDataTypes: ['cenc'],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+    }]);
+    return true;
+  } catch { return false; }
+}
+
+async function renderSettings(el, view) {
+  const [info, status, drm, me] = await Promise.all([
+    window.tonearm.appInfo(), window.tonearm.status(), drmStatus(), api('/me').catch(() => null),
+  ]);
+  if (state.current !== view) return;
+  const pill = (ok, yes, no) => `<span class="pill ${ok ? 'ok' : 'bad'}">${ok ? yes : no}</span>`;
+  el.innerHTML = `<div class="settings">
+    <h1 style="margin:8px 0 18px">Settings</h1>
+
+    <div class="set-group"><h3>Account</h3>
+      <div class="set-row"><div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
+        <div class="hint">${esc(me?.email || '')}</div></div>
+        ${pill(me?.product === 'premium', 'Premium', esc(me?.product || 'unknown'))}</div>
+      <div class="set-row"><div><div class="lbl">Sign out</div><div class="hint">Removes the saved login from this PC.</div></div>
+        <button class="btn ghost danger" id="setLogout">Sign out</button></div>
+    </div>
+
+    <div class="set-group"><h3>Playback</h3>
+      <div class="set-row"><div><div class="lbl">Default volume</div><div class="hint">Used each time Tonearm opens.</div></div>
+        <input type="range" id="setVolume" min="0" max="100" value="${prefs.volume}"></div>
+      <div class="set-row"><div><div class="lbl">Take over playback on launch</div>
+        <div class="hint">Switch Spotify playback to Tonearm when it opens, instead of leaving it on your phone or other device.</div></div>
+        <label class="switch"><input type="checkbox" id="setTakeOver" ${prefs.takeOver ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Audio quality</div>
+        <div class="hint">Set by Spotify for its playback service and can't be changed by third-party apps. Lossless isn't available outside Spotify's own apps.</div></div></div>
+    </div>
+
+    <div class="set-group"><h3>Playback check</h3>
+      <div class="set-row"><div><div class="lbl">Widevine DRM</div><div class="hint">Needed to play anything at all.</div></div>
+        ${pill(drm, 'Available', 'Missing')}</div>
+      <div class="set-row"><div><div class="lbl">Tonearm player</div><div class="hint">${state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
+        ${pill(!!state.deviceId, 'Connected', 'Offline')}</div>
+      <div class="set-row"><div><div class="lbl">Last playback error</div>
+        <div class="hint">${state.lastPlaybackError ? esc(state.lastPlaybackError) + ' — if this mentions DRM, EME or a key system, the build needs Widevine signing (see README).' : 'None so far.'}</div></div></div>
+    </div>
+
+    <div class="set-group"><h3>App</h3>
+      <div class="set-row"><div><div class="lbl">Start Tonearm when Windows starts</div></div>
+        <label class="switch"><input type="checkbox" id="setLogin" ${info.openAtLogin ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Spotify Client ID</div><div class="hint"><code>${esc(status.clientId)}</code></div></div>
+        <button class="btn ghost" id="setClient">Change…</button></div>
+      <div class="set-row"><div><div class="lbl">Version</div></div>
+        <span class="muted small">Tonearm ${esc(info.version)} · Electron ${esc(info.electron)}</span></div>
+    </div>
+  </div>`;
+
+  $('setLogout').onclick = () => $('logoutBtn').click();
+  $('setVolume').oninput = (e) => {
+    prefs.volume = Number(e.target.value); savePrefs();
+    $('volume').value = prefs.volume; state.player?.setVolume(prefs.volume / 100);
+  };
+  $('setTakeOver').onchange = (e) => { prefs.takeOver = e.target.checked; savePrefs(); };
+  $('setLogin').onchange = async (e) => { e.target.checked = await window.tonearm.setOpenAtLogin(e.target.checked); };
+  $('setClient').onclick = async () => {
+    if (!confirm('Changing the Client ID signs you out. Continue?')) return;
+    await window.tonearm.logout();
+    location.reload();
+  };
+}
+
 // ---------------- playback ----------------
 function loadSdk() {
   window.onSpotifyWebPlaybackSDKReady = () => {
@@ -324,15 +399,20 @@ function loadSdk() {
     player.addListener('ready', async ({ device_id }) => {
       state.deviceId = device_id;
       $('deviceState').textContent = 'Playing on Tonearm';
-      // Make this app the active device, without starting music.
-      try { await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [device_id], play: false }) }); } catch {}
+      // Make this app the active device, without starting music (can be turned off in Settings).
+      if (prefs.takeOver) {
+        try { await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [device_id], play: false }) }); } catch {}
+      }
     });
     player.addListener('not_ready', () => { $('deviceState').textContent = 'Player offline'; });
     player.addListener('player_state_changed', onPlayerState);
     player.addListener('initialization_error', ({ message }) => toast(`Player: ${message}`));
     player.addListener('authentication_error', ({ message }) => toast(`Auth: ${message}`));
     player.addListener('account_error', () => toast('In-app playback needs Spotify Premium.'));
-    player.addListener('playback_error', ({ message }) => toast(`Playback: ${message}`));
+    player.addListener('playback_error', ({ message }) => {
+      state.lastPlaybackError = message;
+      toast(`Playback: ${message}. See Settings → Playback check.`);
+    });
     player.connect();
   };
   const s = document.createElement('script');
