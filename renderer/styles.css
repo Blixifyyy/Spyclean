@@ -149,3 +149,8 @@ input[type=range]:hover::-webkit-slider-thumb { opacity: 1; }
 .switch input:checked + span::after { transform: translateX(18px); background: var(--accent-ink); }
 .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--panel-2); }
 .pill.ok { color: #8fd19e; } .pill.bad { color: #f08a7a; }
+
+/* Native window frame (Tauri): no custom title bar */
+.native-frame .titlebar { display: none; }
+.native-frame .layout, .native-frame .setup { height: 100%; }
+.device-select { background: var(--panel-2); border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 6px; font-size: 12px; max-width: 160px; }

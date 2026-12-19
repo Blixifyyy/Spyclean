@@ -12,52 +12,42 @@ like/unlike, media keys, the Windows media overlay, and Space to play/pause.
 5. Open the app's **Settings** and copy the **Client ID**. No client secret is needed (the app uses PKCE).
 
 ## 2. Get the app
-Easiest: open this repo's **Releases** page and download **Tonearm Setup x.x.x.exe**.
-GitHub builds it automatically on every push (see `.github/workflows/build-windows.yml`),
-and picks the right castLabs Electron version for you. You can also re-run it from the
-**Actions** tab with **Run workflow**.
+This is the **Rust (Tauri)** version of Tonearm, on the `rust` branch. The Electron version lives on `main`.
 
-Windows SmartScreen may warn that the app is unrecognized, because it isn't code-signed.
-Click **More info → Run anyway**.
+Download the newest **pre-release** named "Rust/Tauri" from this repo's Releases page:
+- `Tonearm_x.x.x_x64-setup.exe` installs it, or
+- `Tonearm-x.x.x-portable.exe` runs without installing.
+
+GitHub builds these automatically on every push to the `rust` branch
+(`.github/workflows/build-windows.yml`). Windows SmartScreen may warn because the app isn't
+code-signed: click **More info → Run anyway**.
+
+The installer is about 5 MB, much smaller than the Electron version, because Tauri uses the
+Microsoft Edge WebView2 engine that's already built into Windows.
+
+## How playback works here
+Tonearm first checks whether the window can play Spotify's copy-protected (Widevine) audio.
+- **If it can**, music plays inside Tonearm.
+- **If it can't** (WebView2 may not include Widevine), Tonearm switches to **remote-control mode**:
+  it controls Spotify on your phone, PC app or speaker. Pick the device from the menu at the
+  bottom right. **Settings → Playback check** shows which mode you're in.
 
 ## Building it yourself (optional, on Windows)
-Install Node.js 20 or newer from https://nodejs.org, then in this folder run:
+Install Rust (https://rustup.rs) and Node.js 20+, then in this folder run:
 
-    npm install
-    npm start
+    npx @tauri-apps/cli@2 dev      # run it
+    npx @tauri-apps/cli@2 build    # make the installer in src-tauri/target/release/bundle/nsis
 
-Paste your Client ID, click **Sign in with Spotify**, approve in the browser, and you're in.
-
-## 3. Build an installer
-
-    npm run dist
-
-This writes `dist\Tonearm Setup 1.0.0.exe` (installer) and a portable `.exe`.
-
-## Why the castLabs Electron build?
-Spotify's audio is DRM-protected (Widevine). Standard Electron has no Widevine, so `package.json`
-uses castLabs' "Electron for Content Security" build, which includes it.
-The automatic build fills in the newest version itself. If you build locally and `npm install`
-says the tag in `package.json` doesn't exist, copy the version from the latest release notes on
-this repo's Releases page into the `electron` line of `package.json`.
-
-## Making playback work: Widevine signing (one-time, about 5 minutes)
-Spotify only plays protected audio in apps that castLabs has Widevine "VMP"-signed. Signing is free,
-but needs a castLabs EVS account. GitHub creates the account and signs every build for you:
-
-1. In this repo, go to **Settings → Secrets and variables → Actions → New repository secret** and add:
-   - `EVS_ACCOUNT_NAME`: a username you choose for castLabs (letters and numbers)
-   - `EVS_PASSWD`: a new password for that account (8+ characters with upper and lower case, a number and a symbol)
-   - `EVS_EMAIL`: your email address (castLabs sends a confirmation code there)
-2. Go to **Actions → castLabs EVS account (one-time setup) → Run workflow**, leave the step as **signup**, and run it.
-3. Check your email for the castLabs code. Run the same workflow again with step **confirm** and paste the code.
-4. Go to **Actions → Build Windows app → Run workflow**. The new release's notes say **VMP-signed: 1**.
-   Install that version.
+## Code layout
+- `src-tauri/src/lib.rs`: Rust side: Spotify sign-in (PKCE), token refresh, saved login in Windows
+  Credential Manager, media keys, launch at startup.
+- `renderer/`: the interface (HTML/CSS/JS), shared with the Electron version. `bridge-tauri.js`
+  connects it to the Rust commands.
 
 ## Notes
 - Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).
   Add other people under the app's **User Management** in the dashboard.
 - Some Spotify-curated/algorithmic playlists aren't available to new developer apps. They show an error
   instead of tracks.
-- Your sign-in token is stored encrypted with Windows DPAPI in `%APPDATA%\Tonearm\store.json`.
-  **Sign out** in the sidebar clears it.
+- Your sign-in token is stored in Windows Credential Manager (entry "Tonearm").
+  **Sign out** clears it.

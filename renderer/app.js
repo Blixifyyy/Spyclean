@@ -54,7 +54,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true }, JSON.parse(localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false }, JSON.parse(localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('tonearm.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 
@@ -110,7 +110,9 @@ $('logoutBtn').onclick = async () => {
 
 async function startApp() {
   $('app').classList.remove('hidden');
-  loadSdk();
+  if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Tonearm.');
+  else if (await drmStatus()) loadSdk();
+  else startRemote('This window can\'t play Spotify audio itself, so Tonearm is controlling your other Spotify devices.');
   try {
     const me = await api('/me');
     $('userName').textContent = me.display_name || me.id;
@@ -350,15 +352,18 @@ async function renderSettings(el, view) {
       <div class="set-row"><div><div class="lbl">Take over playback on launch</div>
         <div class="hint">Switch Spotify playback to Tonearm when it opens, instead of leaving it on your phone or other device.</div></div>
         <label class="switch"><input type="checkbox" id="setTakeOver" ${prefs.takeOver ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Play through the Spotify app (for lossless)</div>
+        <div class="hint">Tonearm becomes a remote for the official Spotify app, which does the playing. For lossless, open Spotify's Settings → Audio quality and set streaming quality to Lossless. Keep Spotify open in the background.</div></div>
+        <label class="switch"><input type="checkbox" id="setSpotifyApp" ${prefs.useSpotifyApp ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Audio quality</div>
-        <div class="hint">Set by Spotify for its playback service and can't be changed by third-party apps. Lossless isn't available outside Spotify's own apps.</div></div></div>
+        <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Tonearm uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
     <div class="set-group"><h3>Playback check</h3>
       <div class="set-row"><div><div class="lbl">Widevine DRM</div><div class="hint">Needed to play anything at all.</div></div>
         ${pill(drm, 'Available', 'Missing')}</div>
-      <div class="set-row"><div><div class="lbl">Tonearm player</div><div class="hint">${state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
-        ${pill(!!state.deviceId, 'Connected', 'Offline')}</div>
+      <div class="set-row"><div><div class="lbl">Tonearm player</div><div class="hint">${state.remote ? 'Remote-control mode: playing on your other Spotify devices.' : state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
+        ${state.remote ? '<span class="pill">Remote</span>' : pill(!!state.deviceId, 'Connected', 'Offline')}</div>
       <div class="set-row"><div><div class="lbl">Last playback error</div>
         <div class="hint">${state.lastPlaybackError ? esc(state.lastPlaybackError) + ' — if this mentions DRM, EME or a key system, the build needs Widevine signing (see README).' : 'None so far.'}</div></div></div>
     </div>
@@ -379,6 +384,11 @@ async function renderSettings(el, view) {
     $('volume').value = prefs.volume; state.player?.setVolume(prefs.volume / 100);
   };
   $('setTakeOver').onchange = (e) => { prefs.takeOver = e.target.checked; savePrefs(); };
+  $('setSpotifyApp').onchange = (e) => {
+    prefs.useSpotifyApp = e.target.checked; savePrefs();
+    toast('Switching playback mode…');
+    setTimeout(() => location.reload(), 600);
+  };
   $('setLogin').onchange = async (e) => { e.target.checked = await window.tonearm.setOpenAtLogin(e.target.checked); };
   $('setClient').onclick = async () => {
     if (!confirm('Changing the Client ID signs you out. Continue?')) return;
@@ -406,7 +416,7 @@ function loadSdk() {
     });
     player.addListener('not_ready', () => { $('deviceState').textContent = 'Player offline'; });
     player.addListener('player_state_changed', onPlayerState);
-    player.addListener('initialization_error', ({ message }) => toast(`Player: ${message}`));
+    player.addListener('initialization_error', ({ message }) => startRemote(`In-app player unavailable (${message}).`));
     player.addListener('authentication_error', ({ message }) => toast(`Auth: ${message}`));
     player.addListener('account_error', () => toast('In-app playback needs Spotify Premium.'));
     player.addListener('playback_error', ({ message }) => {
@@ -421,11 +431,67 @@ function loadSdk() {
   document.head.appendChild(s);
 }
 
+// "&device_id=…" for in-app playback; empty in remote mode (Spotify uses the active device).
+const dev = (sep = '&') => (state.remote || !state.deviceId ? '' : `${sep}device_id=${state.deviceId}`);
+
 async function startPlayback(body) {
-  if (!state.deviceId) return toast('The player is still starting. Try again in a moment.');
+  if (!state.remote && !state.deviceId) return toast('The player is still starting. Try again in a moment.');
   try {
-    await api(`/me/player/play?device_id=${state.deviceId}`, { method: 'PUT', body: JSON.stringify(body) });
-  } catch (e) { toast(e.message); }
+    await api(`/me/player/play${dev('?')}`, { method: 'PUT', body: JSON.stringify(body) });
+    if (state.remote) setTimeout(pollRemote, 400);
+  } catch (e) {
+    toast(e.status === 404 ? 'No active Spotify device. Open Spotify on your phone or PC, or pick a device at the bottom right.' : e.message);
+  }
+}
+
+// ---------------- remote-control mode ----------------
+// Used when this window can't play protected audio: Tonearm drives another
+// Spotify device (phone, PC app, speaker) through the Web API instead.
+async function startRemote(reason) {
+  if (state.remote) return;
+  state.remote = true;
+  state.player = null;
+  if (reason) toast(reason);
+  $('deviceSelect').classList.remove('hidden');
+  $('deviceState').textContent = '';
+  $('deviceSelect').onchange = async (e) => {
+    try {
+      await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [e.target.value], play: !state.playback?.paused }) });
+      setTimeout(pollRemote, 500);
+    } catch (err) { toast(err.message); }
+  };
+  pollRemote();
+  setInterval(pollRemote, 2000);
+  loadDevices();
+  setInterval(loadDevices, 15000);
+}
+
+async function loadDevices() {
+  try {
+    const { devices } = await api('/me/player/devices');
+    const sel = $('deviceSelect');
+    sel.innerHTML = devices.length
+      ? devices.map((d) => `<option value="${esc(d.id)}" ${d.is_active ? 'selected' : ''}>${esc(d.name)}</option>`).join('')
+      : '<option value="">No devices — open Spotify somewhere</option>';
+    if (devices.length && !devices.some((d) => d.is_active)) sel.insertAdjacentHTML('afterbegin', '<option value="" selected>Choose a device…</option>');
+  } catch {}
+}
+
+async function pollRemote() {
+  if (document.hidden) return;
+  try {
+    const p = await api('/me/player?additional_types=track');
+    if (!p || !p.item) return onPlayerState(null);
+    onPlayerState({
+      paused: !p.is_playing,
+      position: p.progress_ms || 0,
+      duration: p.item.duration_ms,
+      shuffle: p.shuffle_state,
+      repeat_mode: { off: 0, context: 1, track: 2 }[p.repeat_state] ?? 0,
+      track_window: { current_track: p.item },
+      volume: p.device?.volume_percent,
+    });
+  } catch {}
 }
 function playContext(contextUri, trackUri) {
   return startPlayback(trackUri ? { context_uri: contextUri, offset: { uri: trackUri } } : { context_uri: contextUri });
@@ -438,7 +504,7 @@ async function onPlayerState(s) {
   const prevUri = state.playback?.track_window?.current_track?.uri;
   state.playback = s;
   state.stateAt = performance.now();
-  if (!s) return;
+  if (!s) { $('npTitle').textContent = 'Nothing playing'; $('npArtist').textContent = ''; $('playBtn').innerHTML = '&#9654;'; return; }
   const t = s.track_window.current_track;
   $('playBtn').innerHTML = s.paused ? '&#9654;' : '&#10074;&#10074;';
   $('npTitle').textContent = t?.name || 'Nothing playing';
@@ -499,26 +565,38 @@ $('seek').addEventListener('input', () => {
 });
 $('seek').addEventListener('change', async () => {
   const s = state.playback;
-  if (s && state.player) await state.player.seek(Math.round((Number($('seek').value) / 1000) * s.duration));
+  const ms = s ? Math.round((Number($('seek').value) / 1000) * s.duration) : 0;
+  if (s && state.player) await state.player.seek(ms);
+  else if (s && state.remote) { try { await api(`/me/player/seek?position_ms=${ms}`, { method: 'PUT' }); s.position = ms; state.stateAt = performance.now(); } catch (e) { toast(e.message); } }
   state.seeking = false;
 });
-$('volume').addEventListener('input', () => state.player?.setVolume(Number($('volume').value) / 100));
+let volTimer;
+$('volume').addEventListener('input', () => {
+  const v = Number($('volume').value);
+  if (state.player) return state.player.setVolume(v / 100);
+  if (state.remote) {
+    clearTimeout(volTimer);
+    volTimer = setTimeout(() => api(`/me/player/volume?volume_percent=${v}`, { method: 'PUT' }).catch((e) => toast(e.message)), 250);
+  }
+});
 
+const remoteCall = (method, path) => api(path, { method }).then(() => setTimeout(pollRemote, 350)).catch((e) => toast(e.message));
 const controls = {
-  toggle: () => state.player?.togglePlay(),
-  next: () => state.player?.nextTrack(),
-  prev: () => state.player?.previousTrack(),
+  toggle: () => state.player ? state.player.togglePlay()
+    : state.remote && remoteCall('PUT', state.playback && !state.playback.paused ? '/me/player/pause' : '/me/player/play'),
+  next: () => state.player ? state.player.nextTrack() : state.remote && remoteCall('POST', '/me/player/next'),
+  prev: () => state.player ? state.player.previousTrack() : state.remote && remoteCall('POST', '/me/player/previous'),
 };
 $('playBtn').onclick = controls.toggle;
 $('nextBtn').onclick = controls.next;
 $('prevBtn').onclick = controls.prev;
 $('shuffleBtn').onclick = async () => {
   const on = !state.playback?.shuffle;
-  try { await api(`/me/player/shuffle?state=${on}&device_id=${state.deviceId}`, { method: 'PUT' }); } catch (e) { toast(e.message); }
+  try { await api(`/me/player/shuffle?state=${on}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };
 $('repeatBtn').onclick = async () => {
   const next = { off: 'context', context: 'track', track: 'off' }[state.repeat];
-  try { await api(`/me/player/repeat?state=${next}&device_id=${state.deviceId}`, { method: 'PUT' }); } catch (e) { toast(e.message); }
+  try { await api(`/me/player/repeat?state=${next}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };
 
 // Hardware media keys (from main process) + Windows media overlay
