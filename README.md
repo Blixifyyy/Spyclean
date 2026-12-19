@@ -12,17 +12,17 @@ like/unlike, media keys, the Windows media overlay, and Space to play/pause.
 5. Open the app's **Settings** and copy the **Client ID**. No client secret is needed (the app uses PKCE).
 
 ## 2. Get the app
-This is the **Rust (Tauri)** version of Spyclean, on the `rust` branch. The Electron version lives on `main`.
+Spyclean is built with Rust and Tauri. (An earlier Electron version is in the git history.)
 
-Download the newest **pre-release** named "Rust/Tauri" from this repo's Releases page:
+Download the newest release from this repo's Releases page:
 - `Spyclean_x.x.x_x64-setup.exe` installs it, or
 - `Spyclean-x.x.x-portable.exe` runs without installing.
 
-GitHub builds these automatically on every push to the `rust` branch
+GitHub builds these automatically on every push to `main`
 (`.github/workflows/build-windows.yml`). Windows SmartScreen may warn because the app isn't
 code-signed: click **More info → Run anyway**.
 
-The installer is about 5 MB, much smaller than the Electron version, because Tauri uses the
+The installer is about 2 MB, because Tauri uses the
 Microsoft Edge WebView2 engine that's already built into Windows.
 
 ## How playback works here
@@ -41,8 +41,7 @@ Install Rust (https://rustup.rs) and Node.js 20+, then in this folder run:
 ## Code layout
 - `src-tauri/src/lib.rs`: Rust side: Spotify sign-in (PKCE), token refresh, saved login in Windows
   Credential Manager, media keys, launch at startup.
-- `renderer/`: the interface (HTML/CSS/JS), shared with the Electron version. `bridge-tauri.js`
-  connects it to the Rust commands.
+- `renderer/`: the interface (HTML/CSS/JS). `bridge-tauri.js` connects it to the Rust commands.
 
 ## Notes
 - Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).

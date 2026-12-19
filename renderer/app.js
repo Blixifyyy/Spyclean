@@ -54,9 +54,10 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
+document.documentElement.classList.toggle('no-anim', !prefs.animations);
 
 // ---------------- state ----------------
 const state = {
@@ -157,17 +158,25 @@ const views = { settings: renderSettings, home: renderHome, search: renderSearch
 async function render(view) {
   const el = $('view');
   el.scrollTop = 0;
-  el.innerHTML = '<div class="empty">Loading…</div>';
+  el.innerHTML = skeleton();
   for (const k in tableData) delete tableData[k];
   try {
     await views[view.type](el, view);
   } catch (e) {
     if (state.current === view) el.innerHTML = `<div class="empty">Couldn't load this: ${esc(e.message)}</div>`;
   }
+  if (state.current !== view) return;
+  // Replay the page-enter animation, and stagger cards/rows in.
+  el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+  el.querySelectorAll('.card, tr.row').forEach((n, i) => n.style.setProperty('--i', Math.min(i % 40, 24)));
   markPlaying();
 }
 
 // ---------------- render helpers ----------------
+function skeleton() {
+  const rows = Array.from({ length: 8 }, () => '<div class="sk-row"><div class="sk sk-art"></div><div class="sk-lines"><div class="sk sk-l1"></div><div class="sk sk-l2"></div></div></div>').join('');
+  return `<div class="skeleton"><div class="sk sk-title"></div>${rows}</div>`;
+}
 function card(item) {
   const type = item.type;
   const sub = type === 'album' ? artists(item.artists)
@@ -176,7 +185,8 @@ function card(item) {
     : artists(item.artists);
   const art = img(item.images || item.album?.images);
   return `<button class="card ${type === 'artist' ? 'round' : ''}" data-open="${esc(type)}" data-id="${esc(item.id)}" data-uri="${esc(item.uri)}">
-    ${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : '<div class="ph"></div>'}
+    <div class="art-wrap">${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : '<div class="ph"></div>'}
+      <span class="card-play" data-card-play="${esc(item.uri)}" title="Play">&#9654;</span></div>
     <div class="t">${esc(item.name)}</div><div class="s">${esc(sub)}</div></button>`;
 }
 function grid(title, items) {
@@ -194,7 +204,7 @@ function trackTable(tracks, { context, showAlbum = true, showArt = true } = {}) 
   const rows = tracks.map((t, i) => {
     const art = showArt ? img(t.album?.images, 64) : '';
     return `<tr class="row" data-uri="${esc(t.uri)}" data-index="${i}">
-      <td>${i + 1}</td>
+      <td><span class="num">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></td>
       <td><div class="tt">${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : ''}
         <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${esc(artists(t.artists))}</div></div></div></td>
       ${showAlbum ? `<td class="muted">${esc(t.album?.name || '')}</td>` : ''}
@@ -213,6 +223,12 @@ function hero({ kind, title, sub, images, playAction }) {
 
 // Clicks inside the content area
 $('view').addEventListener('click', (e) => {
+  const cp = e.target.closest('[data-card-play]');
+  if (cp) {
+    e.stopPropagation();
+    const card = cp.closest('.card');
+    return card.dataset.open === 'track' ? playUris([cp.dataset.cardPlay]) : playContext(cp.dataset.cardPlay);
+  }
   const open = e.target.closest('[data-open]');
   if (open) {
     const { open: type, id } = open.dataset;
@@ -369,6 +385,8 @@ async function renderSettings(el, view) {
     </div>
 
     <div class="set-group"><h3>App</h3>
+      <div class="set-row"><div><div class="lbl">Animations</div><div class="hint">Page transitions, hover effects and the playing-song equalizer. Windows' "reduce motion" setting also turns them off.</div></div>
+        <label class="switch"><input type="checkbox" id="setAnim" ${prefs.animations ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Start Spyclean when Windows starts</div></div>
         <label class="switch"><input type="checkbox" id="setLogin" ${info.openAtLogin ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Spotify Client ID</div><div class="hint"><code>${esc(status.clientId)}</code></div></div>
@@ -381,9 +399,13 @@ async function renderSettings(el, view) {
   $('setLogout').onclick = () => $('logoutBtn').click();
   $('setVolume').oninput = (e) => {
     prefs.volume = Number(e.target.value); savePrefs();
-    $('volume').value = prefs.volume; state.player?.setVolume(prefs.volume / 100);
+    $('volume').value = prefs.volume; fillVolume(); state.player?.setVolume(prefs.volume / 100);
   };
   $('setTakeOver').onchange = (e) => { prefs.takeOver = e.target.checked; savePrefs(); };
+  $('setAnim').onchange = (e) => {
+    prefs.animations = e.target.checked; savePrefs();
+    document.documentElement.classList.toggle('no-anim', !prefs.animations);
+  };
   $('setSpotifyApp').onchange = (e) => {
     prefs.useSpotifyApp = e.target.checked; savePrefs();
     toast('Switching playback mode…');
@@ -510,7 +532,11 @@ async function onPlayerState(s) {
   $('npTitle').textContent = t?.name || 'Nothing playing';
   $('npArtist').textContent = artists(t?.artists);
   const art = img(t?.album?.images, 64);
-  if (art) $('npArt').src = art; else $('npArt').removeAttribute('src');
+  if (art && $('npArt').getAttribute('src') !== art) {
+    $('npArt').src = art;
+    for (const id of ['npArt', 'npTitle', 'npArtist']) { const n = $(id); n.classList.remove('swap'); void n.offsetWidth; n.classList.add('swap'); }
+  } else if (!art) $('npArt').removeAttribute('src');
+  document.body.classList.toggle('is-paused', !!s.paused);
   $('durTime').textContent = fmt(s.duration);
   $('shuffleBtn').classList.toggle('on', s.shuffle);
   state.repeat = ['off', 'context', 'track'][s.repeat_mode] || 'off';
@@ -532,7 +558,9 @@ async function refreshLiked(track) {
     const [liked] = await api(`/me/tracks/contains?ids=${id}`);
     state.liked = !!liked;
   } catch { state.liked = false; }
+  const wasLiked = $('likeBtn').classList.contains('on');
   $('likeBtn').classList.toggle('on', state.liked);
+  if (state.liked && !wasLiked) { $('likeBtn').classList.remove('pop'); void $('likeBtn').offsetWidth; $('likeBtn').classList.add('pop'); }
   $('likeBtn').innerHTML = state.liked ? '&#9829;' : '&#9825;';
 }
 $('likeBtn').onclick = async () => {
@@ -552,14 +580,19 @@ function tick() {
   if (s && !state.seeking) {
     const pos = Math.min(s.duration, s.position + (s.paused ? 0 : performance.now() - state.stateAt));
     $('seek').value = s.duration ? Math.round((pos / s.duration) * 1000) : 0;
+    $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
     $('posTime').textContent = fmt(pos);
   }
   requestAnimationFrame(tick);
 }
 requestAnimationFrame(tick);
 
+const fillVolume = () => $('volume').style.setProperty('--pct', `${$('volume').value}%`);
+fillVolume();
+$('volume').addEventListener('input', fillVolume);
 $('seek').addEventListener('input', () => {
   state.seeking = true;
+  $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
   const s = state.playback;
   if (s) $('posTime').textContent = fmt((Number($('seek').value) / 1000) * s.duration);
 });

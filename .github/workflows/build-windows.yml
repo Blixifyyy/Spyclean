@@ -1,8 +1,8 @@
-name: Build Windows app (Rust / Tauri)
+name: Build Windows app
 
 on:
   push:
-    branches: [rust]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -30,22 +30,19 @@ jobs:
       - name: Keep build files
         uses: actions/upload-artifact@v4
         with:
-          name: Spyclean-rust-windows
+          name: Spyclean-windows
           path: |
             src-tauri/target/release/bundle/nsis/*.exe
             src-tauri/target/release/spyclean.exe
 
-      # Published as a pre-release so it never replaces the main (Electron) app's latest release.
-      # No --target: GitHub won't let the build token tag a commit whose workflow files differ from main's.
-      - name: Publish pre-release
+      - name: Publish release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          TAG="rust-v${VERSION}-build.${GITHUB_RUN_NUMBER}"
+          TAG="v${VERSION}-build.${GITHUB_RUN_NUMBER}"
           cp src-tauri/target/release/spyclean.exe "Spyclean-${VERSION}-portable.exe"
           gh release create "$TAG" src-tauri/target/release/bundle/nsis/*.exe "Spyclean-${VERSION}-portable.exe" \
-            --prerelease \
-            --title "Spyclean ${VERSION} — Rust/Tauri (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Rust/Tauri build from the rust branch (commit ${GITHUB_SHA:0:7}). If Settings → Playback check shows Widevine as Missing, Spyclean runs in remote-control mode and plays on your other Spotify devices."
+            --title "Spyclean ${VERSION} (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Windows build (commit ${GITHUB_SHA:0:7}). Download the -setup.exe to install, or the portable .exe to run without installing. If Settings → Playback check shows Widevine as Missing, Spyclean runs in remote-control mode and plays on your other Spotify devices."
