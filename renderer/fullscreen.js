@@ -23,6 +23,11 @@
       $('fsSeek').style.setProperty('--pct', `${$('seek').value / 10}%`);
     }
     $('fsPlay').innerHTML = $('playBtn').innerHTML;
+    if (document.activeElement !== $('fsVolume') && $('fsVolume').value !== $('volume').value) {
+      $('fsVolume').value = $('volume').value;
+    }
+    $('fsVolume').style.setProperty('--pct', `${$('fsVolume').value}%`);
+    $('fsVolText').textContent = $('fsVolume').value;
     $('fsShuffle').classList.toggle('on', $('shuffleBtn').classList.contains('on'));
     $('fsRepeat').classList.toggle('on', $('repeatBtn').classList.contains('on'));
     if ($('fsRepeat').innerHTML !== $('repeatBtn').innerHTML) $('fsRepeat').innerHTML = $('repeatBtn').innerHTML;
@@ -82,6 +87,18 @@
     $('seek').dispatchEvent(new Event('change'));
     $('fsSeek').blur();
   });
+  // The big volume slider drives the player bar's slider (Spotify or local).
+  $('fsVolume').addEventListener('input', () => {
+    $('volume').value = $('fsVolume').value;
+    $('volume').dispatchEvent(new Event('input'));
+    wake();
+  });
+  $('fsVolume').addEventListener('change', () => $('fsVolume').blur());
+  fs.addEventListener('wheel', (e) => {   // scroll anywhere to change volume
+    const v = Math.max(0, Math.min(100, Number($('volume').value) + (e.deltaY < 0 ? 5 : -5)));
+    $('volume').value = v; $('volume').dispatchEvent(new Event('input'));
+    $('fsVolume').value = v; wake();
+  }, { passive: true });
   $('fsArtist').addEventListener('click', (e) => {   // artist links leave full screen and open the page
     if (e.target.closest('[data-artist]')) { exit(); $('npArtist').querySelector(`[data-artist="${e.target.closest('[data-artist]').dataset.artist}"]`)?.click(); }
   });
@@ -92,6 +109,11 @@
     else if (open && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
       if (e.key === 'ArrowRight') { $('nextBtn').click(); wake(); }
       else if (e.key === 'ArrowLeft') { $('prevBtn').click(); wake(); }
+      else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const v = Math.max(0, Math.min(100, Number($('volume').value) + (e.key === 'ArrowUp' ? 5 : -5)));
+        $('volume').value = v; $('volume').dispatchEvent(new Event('input')); wake();
+      }
     }
   });
 })();

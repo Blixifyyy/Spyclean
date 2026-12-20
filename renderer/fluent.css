@@ -304,3 +304,9 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 .avatar-letter { display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px; }
 .avatar.big.avatar-letter { font-size: 17px; }
 .acct { display: flex; align-items: center; gap: 14px; }
+
+/* full-screen volume */
+.fs-volume { display: flex; align-items: center; gap: 12px; max-width: 320px; margin: 22px auto 0; color: rgba(255, 255, 255, .75); }
+.fs-volume input { flex: 1; background: linear-gradient(to right, #fff 0 var(--pct, 60%), rgba(255, 255, 255, .25) var(--pct, 60%) 100%); }
+.fs-volume input::-webkit-slider-thumb { background: radial-gradient(circle, #fff 0 5px, #3a3a3a 5.5px); }
+.fs-volume .time { width: 28px; text-align: right; font-size: 12px; }
