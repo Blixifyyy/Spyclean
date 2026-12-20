@@ -294,6 +294,7 @@ function openArtistFromClick(e) {
 }
 $('npArtist').addEventListener('click', openArtistFromClick);
 $('npArt').addEventListener('click', () => {
+  if (isLocal()) return window.localPlayer.openCurrentAlbum();
   const t = state.playback?.track_window?.current_track;
   const id = t?.album?.id || (t?.album?.uri || '').split(':').pop();
   if (id) navigate({ type: 'album', id });
@@ -322,7 +323,7 @@ $('view').addEventListener('click', (e) => {
 });
 $('view').addEventListener('dblclick', (e) => {
   const row = e.target.closest('tr.row');
-  if (!row) return;
+  if (!row || row.classList.contains('local-row')) return; // local songs are handled in local.js
   const p = playInfo(row.closest('.tracks'));
   if (p.context) playContext(p.context, row.dataset.uri);
   else playUris(p.uris || [row.dataset.uri], row.dataset.uri);
@@ -717,8 +718,13 @@ function loadSdk() {
 // "&device_id=…" for in-app playback; empty in remote mode (Spotify uses the active device).
 const dev = (sep = '&') => (state.remote || !state.deviceId ? '' : `${sep}device_id=${state.deviceId}`);
 
+// "spotify" or "local": which player the bar and controls are driving.
+state.source = 'spotify';
+const isLocal = () => state.source === 'local';
+
 async function startPlayback(body) {
   if (!state.remote && !state.deviceId) return toast('The player is still starting. Try again in a moment.');
+  window.localPlayer?.stop();
   try {
     await api(`/me/player/play${dev('?')}`, { method: 'PUT', body: JSON.stringify(body) });
     if (state.remote) setTimeout(pollRemote, 400);
@@ -784,6 +790,11 @@ function playUris(uris, startUri) {
 }
 
 async function onPlayerState(s) {
+  if (isLocal()) {
+    // A local file is playing. If Spotify starts playing somewhere else, hand the bar back to it.
+    if (window.localPlayer?.shouldYield(s)) window.localPlayer.stop();
+    else { state.playback = s; state.stateAt = performance.now(); return; }
+  }
   const prevUri = state.playback?.track_window?.current_track?.uri;
   state.playback = s;
   state.stateAt = performance.now();
@@ -810,7 +821,7 @@ async function onPlayerState(s) {
 
 function markPlaying() {
   const uri = state.playback?.track_window?.current_track?.uri;
-  document.querySelectorAll('tr.row').forEach((r) => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
+  document.querySelectorAll('tr.row:not(.local-row)').forEach((r) => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
 }
 
 async function refreshLiked(track) {
@@ -838,7 +849,8 @@ $('likeBtn').onclick = async () => {
 // Smooth progress bar between SDK updates
 function tick() {
   const s = state.playback;
-  if (s && !state.seeking) {
+  if (isLocal()) window.localPlayer?.tick();
+  else if (s && !state.seeking) {
     const pos = Math.min(s.duration, s.position + (s.paused ? 0 : performance.now() - state.stateAt));
     $('seek').value = s.duration ? Math.round((pos / s.duration) * 1000) : 0;
     $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
@@ -854,10 +866,12 @@ $('volume').addEventListener('input', fillVolume);
 $('seek').addEventListener('input', () => {
   state.seeking = true;
   $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
+  if (isLocal()) return window.localPlayer?.previewSeek(Number($('seek').value) / 1000);
   const s = state.playback;
   if (s) $('posTime').textContent = fmt((Number($('seek').value) / 1000) * s.duration);
 });
 $('seek').addEventListener('change', async () => {
+  if (isLocal()) { window.localPlayer?.seek(Number($('seek').value) / 1000); state.seeking = false; return; }
   const s = state.playback;
   const ms = s ? Math.round((Number($('seek').value) / 1000) * s.duration) : 0;
   if (s && state.player) await state.player.seek(ms);
@@ -867,6 +881,8 @@ $('seek').addEventListener('change', async () => {
 let volTimer;
 $('volume').addEventListener('input', () => {
   const v = Number($('volume').value);
+  window.localPlayer?.setVolume(v / 100);
+  if (isLocal()) return;
   if (state.player) return state.player.setVolume(v / 100);
   if (state.remote) {
     clearTimeout(volTimer);
@@ -876,19 +892,21 @@ $('volume').addEventListener('input', () => {
 
 const remoteCall = (method, path) => api(path, { method }).then(() => setTimeout(pollRemote, 350)).catch((e) => toast(e.message));
 const controls = {
-  toggle: () => state.player ? state.player.togglePlay()
+  toggle: () => isLocal() ? window.localPlayer.toggle() : state.player ? state.player.togglePlay()
     : state.remote && remoteCall('PUT', state.playback && !state.playback.paused ? '/me/player/pause' : '/me/player/play'),
-  next: () => state.player ? state.player.nextTrack() : state.remote && remoteCall('POST', '/me/player/next'),
-  prev: () => state.player ? state.player.previousTrack() : state.remote && remoteCall('POST', '/me/player/previous'),
+  next: () => isLocal() ? window.localPlayer.next() : state.player ? state.player.nextTrack() : state.remote && remoteCall('POST', '/me/player/next'),
+  prev: () => isLocal() ? window.localPlayer.prev() : state.player ? state.player.previousTrack() : state.remote && remoteCall('POST', '/me/player/previous'),
 };
 $('playBtn').onclick = controls.toggle;
 $('nextBtn').onclick = controls.next;
 $('prevBtn').onclick = controls.prev;
 $('shuffleBtn').onclick = async () => {
+  if (isLocal()) return window.localPlayer.toggleShuffle();
   const on = !state.playback?.shuffle;
   try { await api(`/me/player/shuffle?state=${on}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };
 $('repeatBtn').onclick = async () => {
+  if (isLocal()) return window.localPlayer.cycleRepeat();
   const next = { off: 'context', context: 'track', track: 'off' }[state.repeat];
   try { await api(`/me/player/repeat?state=${next}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };

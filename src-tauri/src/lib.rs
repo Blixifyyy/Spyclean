@@ -3,6 +3,7 @@
 //! launch-at-startup. The interface itself lives in ../renderer.
 
 mod eq;
+mod local;
 mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -398,6 +399,14 @@ pub fn run() {
     tauri::Builder::default()
         .manage(AppState::default())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        // Files dropped on the window are handed to the interface to play.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                let _ = window.emit("local-drop", paths);
+            }
+        })
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -417,6 +426,8 @@ pub fn run() {
                 .build(),
         )
         .setup(move |app| {
+            // Let the interface read the music folders added in earlier sessions.
+            local::restore_scope(app.handle());
             for (code, _) in media_keys {
                 // Another app may already own a media key; that's fine.
                 let _ = app.global_shortcut().register(Shortcut::new(None, code));
@@ -437,6 +448,13 @@ pub fn run() {
             mica_supported,
             set_window_theme,
             eq::eq_status,
+            local::local_library,
+            local::local_add_folder,
+            local::local_remove_folder,
+            local::local_scan,
+            local::local_open_files,
+            local::local_tracks_for_paths,
+            local::local_cover,
             eq::eq_apply,
             updater::update_check,
             updater::update_install,

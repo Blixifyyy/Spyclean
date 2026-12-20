@@ -230,3 +230,28 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 /* app icon on the sign-in screen */
 .setup-card h1 { display: flex; align-items: center; gap: 12px; }
 .app-icon { width: 44px; height: 44px; }
+
+/* ================= local music ================= */
+.lm-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+.lm-actions .btn:disabled { opacity: .5; cursor: default; }
+.lm-folders { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
+.lm-folder { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-control); max-width: 260px; }
+.lm-remove { width: 20px; height: 20px; border-radius: 3px; color: var(--muted); font-size: 14px; line-height: 1; }
+.lm-remove:hover { background: var(--panel-2); color: var(--text); }
+.lm-toolbar { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
+.lm-toolbar .search { flex: 1; max-width: 320px; }
+.lm-empty { display: flex; gap: 16px; align-items: center; padding: 20px; margin-top: 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); }
+.lm-empty-icon .lm-note { position: static; width: 40px; height: 40px; opacity: .8; }
+.lm-art { position: relative; aspect-ratio: 1; background: var(--panel-2); overflow: hidden; display: grid; place-items: center; }
+.lm-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.lm-art.has-art img { opacity: 1; }
+.lm-art.has-art .lm-note { display: none; }
+.lm-note { width: 38%; height: 38%; fill: none; stroke: var(--faint); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.lm-hero-art { width: 190px; height: 190px; border-radius: var(--r-card); flex: none; box-shadow: 0 8px 16px rgba(0, 0, 0, .26); }
+.tracks tr.local-row.unsupported td { opacity: .5; }
+.lm-badge { color: var(--muted); }
+/* Spotify-only controls don't apply to local files */
+.local-mode #likeBtn, .local-mode #deviceSelect, .local-mode #deviceState { visibility: hidden; }
+.lm-actions .btn { width: auto; }
