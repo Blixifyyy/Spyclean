@@ -255,3 +255,43 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 /* Spotify-only controls don't apply to local files */
 .local-mode #likeBtn, .local-mode #deviceSelect, .local-mode #deviceState { visibility: hidden; }
 .lm-actions .btn { width: auto; }
+
+/* ================= full-screen Now Playing ================= */
+.fs-ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.fs { position: fixed; inset: 0; z-index: 50; background: #0b0b0c; color: #fff; overflow: hidden;
+  opacity: 0; transform: scale(1.015); transition: opacity .22s var(--ease), transform .22s var(--ease); }
+.fs.show { opacity: 1; transform: none; }
+.fs-bg { position: absolute; inset: -8%; }
+.fs-bg img { width: 100%; height: 100%; object-fit: cover; filter: blur(60px) saturate(1.3) brightness(.55); transform: scale(1.1); }
+.fs-bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, .15), rgba(0, 0, 0, .65)); }
+.fs.no-art .fs-bg { background: radial-gradient(ellipse at 30% 20%, color-mix(in srgb, var(--accent) 35%, #000), #0b0b0c 70%); }
+.fs.no-art .fs-bg img { display: none; }
+.fs-exit { position: absolute; top: 18px; right: 18px; z-index: 2; color: #fff; background: rgba(255, 255, 255, .08); transition: opacity .3s; }
+.fs-exit:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
+.fs.idle { cursor: none; }
+.fs.idle .fs-exit { opacity: 0; }
+.fs-body { position: relative; z-index: 1; height: 100%; display: flex; align-items: center; justify-content: center; gap: 6vw; padding: 6vh 7vw; box-sizing: border-box; }
+.fs-art { flex: none; width: min(52vh, 40vw); aspect-ratio: 1; border-radius: 10px; overflow: hidden;
+  background: rgba(255, 255, 255, .06); box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+.fs-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fs-art img:not([src]) { visibility: hidden; }
+.fs-art img.swap { animation: artSwap .5s var(--ease) both; }
+.fs-info { flex: 1; max-width: 560px; min-width: 0; }
+.fs-title { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-size: clamp(28px, 4.4vw, 56px); font-weight: 700;
+  line-height: 1.1; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.fs-artist { font-size: clamp(16px, 1.8vw, 24px); color: rgba(255, 255, 255, .75); margin: 10px 0 34px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fs-artist .artist-link:hover { color: #fff; }
+.fs-progress { display: flex; align-items: center; gap: 12px; }
+.fs-progress .time { color: rgba(255, 255, 255, .7); width: 44px; font-size: 12px; }
+#fsSeek { flex: 1; background: linear-gradient(to right, #fff 0 var(--pct, 0%), rgba(255, 255, 255, .25) var(--pct, 0%) 100%); }
+#fsSeek::-webkit-slider-thumb { background: radial-gradient(circle, #fff 0 5px, #3a3a3a 5.5px); }
+.fs-controls { display: flex; align-items: center; justify-content: center; gap: 18px; margin-top: 22px; }
+.fs-controls .icon-btn { width: 48px; height: 48px; font-size: 20px; color: #fff; border-radius: 50%; }
+.fs-controls .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
+.fs-controls .icon-btn.on { color: var(--accent); }
+.fs-play { width: 64px !important; height: 64px !important; font-size: 22px; }
+@media (max-width: 900px), (max-aspect-ratio: 1/1) {
+  .fs-body { flex-direction: column; gap: 4vh; text-align: center; }
+  .fs-art { width: min(46vh, 70vw); }
+  .fs-info { width: 100%; }
+}

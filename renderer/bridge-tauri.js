@@ -20,6 +20,7 @@
     openSoundSettings: () => call('open_sound_settings'),
     openExternal: (url) => call('open_external', { url }),
     micaSupported: () => call('mica_supported'),
+    setFullscreen: (on) => call('set_fullscreen', { on }),
     setWindowTheme: (theme) => call('set_window_theme', { theme }),
     eqStatus: () => call('eq_status'),
     // Local music

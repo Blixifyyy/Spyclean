@@ -86,6 +86,7 @@
         </div>
       </div>
       <div class="extra">
+        <button id="fsBtn" class="icon-btn" title="Full screen (F11)"><svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <span id="deviceState" class="muted small">Connecting…</span>
         <select id="deviceSelect" class="device-select hidden" title="Play on"></select>
         <span class="vol-icon">&#128266;</span>
@@ -94,10 +95,36 @@
     </footer>
   </div>
 
+  <!-- Full-screen Now Playing -->
+  <div id="fs" class="fs hidden" aria-hidden="true">
+    <div class="fs-bg"><img id="fsBg" alt=""></div>
+    <button id="fsExit" class="icon-btn fs-exit" title="Exit full screen (Esc)"><svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+    <div class="fs-body">
+      <div class="fs-art"><img id="fsArt" alt=""></div>
+      <div class="fs-info">
+        <div id="fsTitle" class="fs-title">Nothing playing</div>
+        <div id="fsArtist" class="fs-artist"></div>
+        <div class="fs-progress">
+          <span id="fsPos" class="time">0:00</span>
+          <input id="fsSeek" type="range" min="0" max="1000" value="0" aria-label="Position">
+          <span id="fsDur" class="time">0:00</span>
+        </div>
+        <div class="fs-controls">
+          <button id="fsShuffle" class="icon-btn" title="Shuffle">&#8644;</button>
+          <button id="fsPrev" class="icon-btn" title="Previous">&#9198;</button>
+          <button id="fsPlay" class="play-btn fs-play" title="Play / Pause">&#9654;</button>
+          <button id="fsNext" class="icon-btn" title="Next">&#9197;</button>
+          <button id="fsRepeat" class="icon-btn" title="Repeat">&#8635;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast"></div>
   <script src="bridge-tauri.js"></script>
   <audio id="localAudio" preload="auto"></audio>
   <script src="app.js"></script>
   <script src="local.js"></script>
+  <script src="fullscreen.js"></script>
 </body>
 </html>

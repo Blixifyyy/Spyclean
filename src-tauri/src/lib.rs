@@ -385,6 +385,13 @@ fn set_window_theme(app: AppHandle, theme: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Puts the window in (or takes it out of) true full screen, covering the taskbar.
+#[tauri::command]
+fn set_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("No window")?;
+    w.set_fullscreen(on).map_err(|e| e.to_string())
+}
+
 // ---------------- app ----------------
 
 pub fn run() {
@@ -446,6 +453,7 @@ pub fn run() {
             open_sound_settings,
             open_external,
             mica_supported,
+            set_fullscreen,
             set_window_theme,
             eq::eq_status,
             local::local_library,
