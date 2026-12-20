@@ -324,6 +324,17 @@ fn app_set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
     Ok(al.is_enabled().unwrap_or(on))
 }
 
+/// Opens Windows Settings → Sound, where spatial sound (Windows Sonic /
+/// Dolby Atmos for Headphones) is turned on for the output device.
+#[tauri::command]
+fn open_sound_settings(app: AppHandle) -> Result<(), String> {
+    if cfg!(windows) {
+        app.opener().open_url("ms-settings:sound", None::<&str>).map_err(|e| e.to_string())
+    } else {
+        Err("Spatial sound settings are only available on Windows".into())
+    }
+}
+
 // ---------------- app ----------------
 
 pub fn run() {
@@ -372,6 +383,7 @@ pub fn run() {
             auth_redirect_uri,
             app_info,
             app_set_open_at_login,
+            open_sound_settings,
             updater::update_check,
             updater::update_install,
         ])
