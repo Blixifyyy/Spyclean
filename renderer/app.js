@@ -54,10 +54,32 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
+
+// ---------------- appearance ----------------
+const ACCENTS = [
+  ['Amber', '#f2a65a'], ['Coral', '#ff7a6b'], ['Rose', '#f06292'], ['Violet', '#a78bfa'],
+  ['Sky', '#5ab0f2'], ['Mint', '#4fd1a5'], ['Lime', '#b5d94c'], ['Gold', '#f5c542'],
+];
+const THEMES = [['dark', 'Dark'], ['midnight', 'Midnight'], ['light', 'Light']];
+
+// Black or white text on the accent colour, whichever reads better.
+function inkFor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.32 ? '#14110c' : '#ffffff';
+}
+function applyAppearance() {
+  const root = document.documentElement;
+  const accent = /^#[0-9a-f]{6}$/i.test(prefs.accent) ? prefs.accent : '#f2a65a';
+  root.style.setProperty('--accent', accent);
+  root.style.setProperty('--accent-ink', inkFor(accent));
+  for (const [id] of THEMES) root.classList.toggle(`theme-${id}`, prefs.theme === id && id !== 'dark');
+}
+applyAppearance();
 
 // ---------------- state ----------------
 const state = {
@@ -375,6 +397,16 @@ async function renderSettings(el, view) {
         <button class="btn ghost danger" id="setLogout">Sign out</button></div>
     </div>
 
+    <div class="set-group"><h3>Appearance</h3>
+      <div class="set-row"><div><div class="lbl">Accent colour</div><div class="hint">Buttons, highlights, the progress bar and the playing song.</div></div>
+        <div class="swatches" id="setSwatches">
+          ${ACCENTS.map(([name, c]) => `<button class="swatch ${prefs.accent.toLowerCase() === c ? 'on' : ''}" style="--c:${c}" data-accent="${c}" title="${name}"></button>`).join('')}
+          <input type="color" class="color-custom" id="setAccentCustom" value="${esc(prefs.accent)}" title="Custom colour">
+        </div></div>
+      <div class="set-row"><div><div class="lbl">Background</div><div class="hint">Midnight uses true black, which looks great on OLED screens.</div></div>
+        <div class="seg" id="setTheme">${THEMES.map(([id, name]) => `<button data-theme="${id}" class="${prefs.theme === id ? 'on' : ''}">${name}</button>`).join('')}</div></div>
+    </div>
+
     <div class="set-group"><h3>Playback</h3>
       <div class="set-row desktop-only"><div><div class="lbl">Default volume</div><div class="hint">Used each time Spyclean opens.</div></div>
         <input type="range" id="setVolume" min="0" max="100" value="${prefs.volume}"></div>
@@ -388,6 +420,12 @@ async function renderSettings(el, view) {
         <div class="hint">${platform.mobile
           ? 'Music plays in the Spotify app on this iPhone or on another device. For lossless, open Spotify → Settings → Audio quality and choose Lossless.'
           : prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
+    </div>
+
+    <div class="set-group desktop-only" id="spatialGroup"><h3>Spatial sound</h3>
+      <div class="set-row"><div><div class="lbl">Dolby Atmos for Headphones / Windows Sonic</div>
+        <div class="hint">Spotify streams in stereo, so there's no true Atmos to play. Windows can add a virtual surround effect to everything you hear, Spotify included. Turn it on under your output device → Spatial sound. Dolby Atmos for Headphones needs the Dolby Access app from the Microsoft Store.</div></div>
+        <button class="btn ghost" id="setSpatial">Open sound settings</button></div>
     </div>
 
     <div class="set-group desktop-only"><h3>Playback check</h3>
@@ -424,6 +462,21 @@ async function renderSettings(el, view) {
     $('volume').value = prefs.volume; fillVolume(); state.player?.setVolume(prefs.volume / 100);
   };
   $('setTakeOver').onchange = (e) => { prefs.takeOver = e.target.checked; savePrefs(); };
+  const setAccent = (c) => {
+    prefs.accent = c.toLowerCase(); savePrefs(); applyAppearance();
+    document.querySelectorAll('#setSwatches .swatch').forEach((b) => b.classList.toggle('on', b.dataset.accent === prefs.accent));
+    $('setAccentCustom').value = prefs.accent;
+  };
+  $('setSwatches').onclick = (e) => { const b = e.target.closest('[data-accent]'); if (b) setAccent(b.dataset.accent); };
+  $('setAccentCustom').oninput = (e) => setAccent(e.target.value);
+  $('setTheme').onclick = (e) => {
+    const b = e.target.closest('[data-theme]'); if (!b) return;
+    prefs.theme = b.dataset.theme; savePrefs(); applyAppearance();
+    document.querySelectorAll('#setTheme button').forEach((x) => x.classList.toggle('on', x === b));
+  };
+  // Spatial sound settings only exist on Windows.
+  if (info.platform && info.platform !== 'windows') $('spatialGroup')?.remove();
+  else $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
   $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
   $('setCheckUpdate').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
