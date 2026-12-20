@@ -2,6 +2,7 @@
 //! loopback redirect), token refresh, secure token storage, media keys and
 //! launch-at-startup. The interface itself lives in ../renderer.
 
+mod eq;
 mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -335,6 +336,22 @@ fn open_sound_settings(app: AppHandle) -> Result<(), String> {
     }
 }
 
+/// Opens a link in the default browser. Only a few known sites are allowed,
+/// so page content can't use this to open arbitrary programs or URLs.
+#[tauri::command]
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 4] = [
+        "https://equalizerapo.com/",
+        "https://sourceforge.net/projects/equalizerapo",
+        "https://developer.spotify.com/",
+        "https://github.com/Blixifyyy/tonearm/",
+    ];
+    if !ALLOWED.iter().any(|prefix| url.starts_with(prefix)) {
+        return Err("That link can't be opened from Spyclean".into());
+    }
+    app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
+}
+
 // ---------------- app ----------------
 
 pub fn run() {
@@ -384,6 +401,9 @@ pub fn run() {
             app_info,
             app_set_open_at_login,
             open_sound_settings,
+            open_external,
+            eq::eq_status,
+            eq::eq_apply,
             updater::update_check,
             updater::update_install,
         ])

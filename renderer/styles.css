@@ -268,3 +268,17 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
 .theme-light .pill.ok { color: #23824a; }
 .theme-light .pill.bad, .theme-light .btn.danger { color: #c2412f; }
 .theme-light .msg { color: #c2412f; }
+
+/* ================= equalizer ================= */
+.eq-preset { max-width: 180px; padding: 6px 8px; font-size: 13px; }
+.eq-bands { display: flex; justify-content: space-between; gap: 4px; padding: 6px 18px 16px; }
+.eq-band { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1; }
+.eq-band input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 4px; height: 120px; flex: none;
+  background: linear-gradient(to top, var(--line) 0 100%); }
+.eq-band input[type=range]::-webkit-slider-thumb { opacity: 1; width: 14px; height: 14px; background: var(--accent); }
+.eq-val { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; min-height: 14px; }
+.eq-hz { font-size: 11px; color: var(--muted); }
+.eq-off .eq-bands, .eq-missing .eq-bands, .eq-missing #eqPreset { opacity: .4; }
+.eq-missing .switch { pointer-events: none; opacity: .4; }
+
+.set-row .btn { white-space: nowrap; flex: none; }

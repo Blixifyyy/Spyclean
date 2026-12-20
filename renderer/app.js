@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDb = (g) => `${g > 0 ? '+' : ''}${Number(g).toFixed(Number(g) % 1 ? 1 : 0)}`;
 const fmt = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const img = (images, size = 300) => {
   if (!images || !images.length) return '';
@@ -54,7 +55,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', eq: { enabled: false, preset: 'flat', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -80,6 +81,36 @@ function applyAppearance() {
   for (const [id] of THEMES) root.classList.toggle(`theme-${id}`, prefs.theme === id && id !== 'dark');
 }
 applyAppearance();
+
+// Links marked target="_blank" open in the default browser.
+function openLink(url) {
+  if (window.spyclean.openExternal) window.spyclean.openExternal(url).catch((e) => toast(e.message));
+  else window.open(url, '_blank');
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[target="_blank"]');
+  if (a) { e.preventDefault(); openLink(a.href); }
+});
+
+// ---------------- equalizer (Windows, via Equalizer APO) ----------------
+const EQ_BANDS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
+const EQ_PRESETS = {
+  flat: ['Flat', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
+  bass: ['Bass boost', [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]],
+  treble: ['Treble boost', [0, 0, 0, 0, 0, 1, 2, 4, 5, 6]],
+  vocal: ['Vocal', [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1]],
+  rock: ['Rock', [4, 3, 1, -1, -2, -1, 1, 3, 4, 4]],
+  electronic: ['Electronic', [5, 4, 1, 0, -2, 1, 0, 1, 4, 5]],
+  acoustic: ['Acoustic', [3, 3, 2, 1, 1, 1, 2, 3, 2, 1]],
+};
+let eqTimer;
+function applyEq(now = false) {
+  clearTimeout(eqTimer);
+  const run = () => window.spyclean.eqApply?.(prefs.eq.enabled, prefs.eq.gains.map(Number))
+    .then(() => { const s = $('eqState'); if (s) s.textContent = prefs.eq.enabled ? 'On, applied to all Windows audio.' : 'Off.'; })
+    .catch((e) => toast(e.message));
+  if (now) run(); else eqTimer = setTimeout(run, 150);
+}
 
 // ---------------- state ----------------
 const state = {
@@ -408,6 +439,26 @@ async function renderSettings(el, view) {
         <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
+    <div class="set-group" id="eqGroup"><h3>Equalizer</h3>
+      <div class="set-row"><div><div class="lbl">Equalizer</div>
+        <div class="hint" id="eqState">Uses Equalizer APO, a free system-wide equalizer, so it shapes everything Windows plays, the Spotify app included.</div></div>
+        <label class="switch"><input type="checkbox" id="eqOn" ${prefs.eq.enabled ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row hidden" id="eqMissing"><div><div class="lbl">Equalizer APO isn't installed</div>
+        <div class="hint">Install it (free), choose your speakers or headphones in its Configurator, restart your PC, then reopen Spyclean.</div></div>
+        <a class="btn ghost" href="https://sourceforge.net/projects/equalizerapo/" target="_blank">Get Equalizer APO</a></div>
+      <div class="set-row"><div><div class="lbl">Preset</div></div>
+        <select id="eqPreset" class="device-select eq-preset">
+          ${Object.entries(EQ_PRESETS).map(([id, [name]]) => `<option value="${id}" ${prefs.eq.preset === id ? 'selected' : ''}>${name}</option>`).join('')}
+          <option value="custom" ${prefs.eq.preset === 'custom' ? 'selected' : ''}>Custom</option>
+        </select></div>
+      <div class="eq-bands" id="eqBands">
+        ${EQ_BANDS.map((hz, i) => `<div class="eq-band">
+          <span class="eq-val" id="eqVal${i}">${fmtDb(prefs.eq.gains[i])}</span>
+          <input type="range" min="-12" max="12" step="0.5" value="${prefs.eq.gains[i]}" data-band="${i}" aria-label="${hz} hertz">
+          <span class="eq-hz">${hz}</span></div>`).join('')}
+      </div>
+    </div>
+
     <div class="set-group" id="spatialGroup"><h3>Spatial sound</h3>
       <div class="set-row"><div><div class="lbl">Dolby Atmos for Headphones / Windows Sonic</div>
         <div class="hint">Spotify streams in stereo, so there's no true Atmos to play. Windows can add a virtual surround effect to everything you hear, Spotify included. Turn it on under your output device → Spatial sound. Dolby Atmos for Headphones needs the Dolby Access app from the Microsoft Store.</div></div>
@@ -460,6 +511,32 @@ async function renderSettings(el, view) {
     prefs.theme = b.dataset.theme; savePrefs(); applyAppearance();
     document.querySelectorAll('#setTheme button').forEach((x) => x.classList.toggle('on', x === b));
   };
+  // Equalizer (Windows + Equalizer APO only).
+  if (info.platform && info.platform !== 'windows') $('eqGroup')?.remove();
+  else {
+    const eqBox = $('eqGroup');
+    const setDisabled = () => eqBox.classList.toggle('eq-off', !prefs.eq.enabled);
+    setDisabled();
+    window.spyclean.eqStatus?.().then((st) => {
+      if (!st.installed) { $('eqMissing').classList.remove('hidden'); eqBox.classList.add('eq-missing'); }
+      else if (prefs.eq.enabled) $('eqState').textContent = 'On, applied to all Windows audio.';
+    }).catch(() => {});
+    $('eqOn').onchange = (e) => { prefs.eq.enabled = e.target.checked; savePrefs(); setDisabled(); applyEq(true); };
+    $('eqPreset').onchange = (e) => {
+      const p = EQ_PRESETS[e.target.value]; if (!p) return;
+      prefs.eq.preset = e.target.value; prefs.eq.gains = [...p[1]]; savePrefs();
+      document.querySelectorAll('#eqBands input').forEach((r, i) => { r.value = prefs.eq.gains[i]; $(`eqVal${i}`).textContent = fmtDb(prefs.eq.gains[i]); });
+      if (prefs.eq.enabled) applyEq(true);
+    };
+    $('eqBands').oninput = (e) => {
+      const i = Number(e.target.dataset.band); if (Number.isNaN(i)) return;
+      prefs.eq.gains[i] = Number(e.target.value); prefs.eq.preset = 'custom'; savePrefs();
+      $(`eqVal${i}`).textContent = fmtDb(prefs.eq.gains[i]);
+      $('eqPreset').value = 'custom';
+      if (prefs.eq.enabled) applyEq();
+    };
+  }
+
   // Spatial sound settings only exist on Windows.
   if (info.platform && info.platform !== 'windows') $('spatialGroup')?.remove();
   else $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
@@ -514,7 +591,7 @@ async function installUpdate() {
   const info = updates.info;
   if (!info || updates.installing) return;
   // The portable .exe can't be replaced by the installer: just open the release page.
-  if (info.portable) { window.open(info.releaseUrl, '_blank'); return; }
+  if (info.portable) { openLink(info.releaseUrl); return; }
   updates.installing = true;
   $('updateNow').disabled = true;
   $('updateLater').classList.add('hidden');
