@@ -73,7 +73,15 @@ const state = {
 };
 
 // ---------------- auth / boot ----------------
+const platform = { os: 'web', mobile: false };
+
 async function boot() {
+  try {
+    const info = await window.spyclean.appInfo?.();
+    platform.os = info?.platform || 'web';
+  } catch {}
+  platform.mobile = platform.os === 'ios' || platform.os === 'android';
+  document.documentElement.classList.toggle('mobile', platform.mobile);
   const s = await window.spyclean.status();
   $('redirectUri').textContent = await window.spyclean.redirectUri();
   $('clientId').value = s.clientId;
@@ -113,7 +121,7 @@ async function startApp() {
   $('app').classList.remove('hidden');
   if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
   else if (await drmStatus()) loadSdk();
-  else startRemote('This window can\'t play Spotify audio itself, so Spyclean is controlling your other Spotify devices.');
+  else startRemote(platform.mobile ? null : 'This window can\'t play Spotify audio itself, so Spyclean is controlling your other Spotify devices.');
   try {
     const me = await api('/me');
     $('userName').textContent = me.display_name || me.id;
@@ -121,7 +129,7 @@ async function startApp() {
   } catch (e) { toast(e.message); }
   loadSidebar();
   navigate({ type: 'home' }, false);
-  if (prefs.autoUpdate) setTimeout(() => checkForUpdate(false), 4000);
+  if (prefs.autoUpdate && !platform.mobile) setTimeout(() => checkForUpdate(false), 4000);
 }
 
 // ---------------- sidebar ----------------
@@ -142,7 +150,11 @@ document.querySelectorAll('[data-nav]').forEach((b) => {
 });
 
 // ---------------- navigation ----------------
+$('menuBtn').onclick = () => document.body.classList.toggle('nav-open');
+$('navScrim').onclick = () => document.body.classList.remove('nav-open');
+
 function navigate(view, push = true) {
+  document.body.classList.remove('nav-open');
   if (push && state.current) state.history.push(state.current);
   state.current = view;
   $('backBtn').disabled = state.history.length === 0;
@@ -359,24 +371,26 @@ async function renderSettings(el, view) {
       <div class="set-row"><div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
         <div class="hint">${esc(me?.email || '')}</div></div>
         ${pill(me?.product === 'premium', 'Premium', esc(me?.product || 'unknown'))}</div>
-      <div class="set-row"><div><div class="lbl">Sign out</div><div class="hint">Removes the saved login from this PC.</div></div>
+      <div class="set-row"><div><div class="lbl">Sign out</div><div class="hint">Removes the saved login from this device.</div></div>
         <button class="btn ghost danger" id="setLogout">Sign out</button></div>
     </div>
 
     <div class="set-group"><h3>Playback</h3>
-      <div class="set-row"><div><div class="lbl">Default volume</div><div class="hint">Used each time Spyclean opens.</div></div>
+      <div class="set-row desktop-only"><div><div class="lbl">Default volume</div><div class="hint">Used each time Spyclean opens.</div></div>
         <input type="range" id="setVolume" min="0" max="100" value="${prefs.volume}"></div>
-      <div class="set-row"><div><div class="lbl">Take over playback on launch</div>
+      <div class="set-row desktop-only"><div><div class="lbl">Take over playback on launch</div>
         <div class="hint">Switch Spotify playback to Spyclean when it opens, instead of leaving it on your phone or other device.</div></div>
         <label class="switch"><input type="checkbox" id="setTakeOver" ${prefs.takeOver ? 'checked' : ''}><span></span></label></div>
-      <div class="set-row"><div><div class="lbl">Play through the Spotify app (for lossless)</div>
+      <div class="set-row desktop-only"><div><div class="lbl">Play through the Spotify app (for lossless)</div>
         <div class="hint">Spyclean becomes a remote for the official Spotify app, which does the playing. For lossless, open Spotify's Settings → Audio quality and set streaming quality to Lossless. Keep Spotify open in the background.</div></div>
         <label class="switch"><input type="checkbox" id="setSpotifyApp" ${prefs.useSpotifyApp ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Audio quality</div>
-        <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
+        <div class="hint">${platform.mobile
+          ? 'Music plays in the Spotify app on this iPhone or on another device. For lossless, open Spotify → Settings → Audio quality and choose Lossless.'
+          : prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
-    <div class="set-group"><h3>Playback check</h3>
+    <div class="set-group desktop-only"><h3>Playback check</h3>
       <div class="set-row"><div><div class="lbl">Widevine DRM</div><div class="hint">Needed to play anything at all.</div></div>
         ${pill(drm, 'Available', 'Missing')}</div>
       <div class="set-row"><div><div class="lbl">Spyclean player</div><div class="hint">${state.remote ? 'Remote-control mode: playing on your other Spotify devices.' : state.deviceId ? 'Connected to Spotify as a playback device.' : 'Not connected yet.'}</div></div>
@@ -385,7 +399,7 @@ async function renderSettings(el, view) {
         <div class="hint">${state.lastPlaybackError ? esc(state.lastPlaybackError) + ' — if this mentions DRM, EME or a key system, the build needs Widevine signing (see README).' : 'None so far.'}</div></div></div>
     </div>
 
-    <div class="set-group"><h3>Updates</h3>
+    <div class="set-group desktop-only"><h3>Updates</h3>
       <div class="set-row"><div><div class="lbl">Check for updates automatically</div><div class="hint">Looks for a new version a few seconds after Spyclean opens.</div></div>
         <label class="switch"><input type="checkbox" id="setAutoUpdate" ${prefs.autoUpdate ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Check now</div><div class="hint" id="setUpdateStatus">${updates.info ? (updates.info.available ? `Version ${esc(updates.info.latest)} is available.` : `You're on the latest version (${esc(updates.info.current)}).`) : 'Not checked yet.'}</div></div>
@@ -395,7 +409,7 @@ async function renderSettings(el, view) {
     <div class="set-group"><h3>App</h3>
       <div class="set-row"><div><div class="lbl">Animations</div><div class="hint">Page transitions, hover effects and the playing-song equalizer. Windows' "reduce motion" setting also turns them off.</div></div>
         <label class="switch"><input type="checkbox" id="setAnim" ${prefs.animations ? 'checked' : ''}><span></span></label></div>
-      <div class="set-row"><div><div class="lbl">Start Spyclean when Windows starts</div></div>
+      <div class="set-row desktop-only"><div><div class="lbl">Start Spyclean when Windows starts</div></div>
         <label class="switch"><input type="checkbox" id="setLogin" ${info.openAtLogin ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Spotify Client ID</div><div class="hint"><code>${esc(status.clientId)}</code></div></div>
         <button class="btn ghost" id="setClient">Change…</button></div>

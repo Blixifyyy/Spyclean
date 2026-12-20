@@ -43,6 +43,28 @@ Install Rust (https://rustup.rs) and Node.js 20+, then in this folder run:
   Credential Manager, media keys, launch at startup.
 - `renderer/`: the interface (HTML/CSS/JS). `bridge-tauri.js` connects it to the Rust commands.
 
+## iPhone version (test, `ios` branch)
+The `ios` branch builds an **unsigned `.ipa`** for iPhone (iOS 15 or later) on every push
+(`.github/workflows/build-ios.yml`) and publishes it as an **"iPhone"** pre-release.
+
+**One-time Spotify setup:** in your app at developer.spotify.com/dashboard, open **Settings → Edit**
+and add a second Redirect URI, **`spyclean://callback`**, next to the existing
+`http://127.0.0.1:8898/callback`. Save.
+
+**Installing (free Apple ID):**
+1. Install **AltStore** (altstore.io) or **Sideloadly** (sideloadly.io) on your computer and follow
+   its setup for your iPhone.
+2. Download `Spyclean-x.x.x.ipa` from the newest iPhone pre-release and open it with AltStore or
+   Sideloadly. It signs the app with your Apple ID and installs it.
+3. On the iPhone, go to **Settings → General → VPN & Device Management** and trust your Apple ID.
+4. Apps signed with a free Apple ID stop opening after **7 days**. AltStore can refresh them
+   automatically; with Sideloadly, install it again.
+
+**How it works on iPhone:** Spyclean controls Spotify. Music plays in the Spotify app on your iPhone
+(or another device you pick at the bottom right), so open Spotify first. Lossless works if you turn
+it on in Spotify → Settings → Audio quality. Launch at startup, media keys and the auto-updater are
+Windows-only.
+
 ## Notes
 - Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).
   Add other people under the app's **User Management** in the dashboard.

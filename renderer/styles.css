@@ -244,3 +244,57 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
 .update-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px #f2a65a33; }
 .small-btn { background: var(--accent); color: var(--accent-ink); padding: 6px 14px; font-size: 13px; }
 .small-btn:disabled { opacity: .6; cursor: default; }
+
+/* ================= phone layout (iPhone) ================= */
+.menu-btn, .nav-scrim { display: none; }
+.mobile .desktop-only { display: none !important; }
+
+@media (max-width: 760px) {
+  html, body { -webkit-text-size-adjust: 100%; }
+  .titlebar { display: none; }
+  .layout, .setup { height: 100%; }
+  .layout { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .setup { padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom); }
+  .setup-card { width: 100%; padding: 22px; }
+
+  /* Sidebar slides in from the left */
+  .sidebar { position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: 78vw; max-width: 300px;
+    padding-top: env(safe-area-inset-top); transform: translateX(-100%); transition: transform .28s var(--ease);
+    box-shadow: 0 0 40px #000a; }
+  .nav-open .sidebar { transform: none; }
+  .nav-scrim { display: block; position: fixed; inset: 0; z-index: 15; background: #0008; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  .nav-open .nav-scrim { opacity: 1; pointer-events: auto; }
+  .menu-btn { display: inline-grid; font-size: 18px; }
+
+  .main { grid-row: 1; }
+  .topbar { padding: calc(env(safe-area-inset-top) + 8px) 12px 8px; }
+  .view { padding: 4px 14px 24px; }
+  .update-bar { margin: 8px 12px 0; }
+
+  /* Content */
+  .grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 10px; }
+  .card { padding: 8px; }
+  .card:hover { transform: none; box-shadow: none; }
+  .card-play { opacity: 1; transform: none; width: 34px; height: 34px; }
+  .hero { flex-direction: column; align-items: flex-start; gap: 14px; }
+  .hero img { width: 150px; height: 150px; }
+  .hero h1 { font-size: 28px; }
+  .tracks th.album, .tracks td:nth-child(3):not(:last-child) { display: none; }
+  .tracks th:first-child { width: 34px; }
+  .tracks td { padding: 7px 6px; }
+  .settings { max-width: none; }
+  .set-row { flex-wrap: wrap; }
+
+  /* Player bar: track + like on top, controls below */
+  .player { grid-row: 2; grid-template-columns: 1fr auto; grid-template-areas: "np extra" "controls controls";
+    gap: 6px 10px; padding: 8px 12px calc(env(safe-area-inset-bottom) + 6px); }
+  .np { grid-area: np; }
+  .np-art { width: 44px; height: 44px; }
+  .controls { grid-area: controls; }
+  .extra { grid-area: extra; }
+  .extra .vol-icon, .extra #volume, .extra #deviceState { display: none; }
+  .device-select { max-width: 120px; }
+  .progress { max-width: none; }
+  .icon-btn { width: 40px; height: 40px; }   /* bigger touch targets */
+  .toast { bottom: calc(140px + env(safe-area-inset-bottom)); max-width: 90vw; }
+}

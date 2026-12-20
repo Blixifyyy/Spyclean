@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager, State};
+#[cfg(desktop)]
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 use tokio::{
@@ -23,7 +24,12 @@ use tokio::{
 };
 
 const REDIRECT_PORT: u16 = 8898;
+/// Desktop: Spotify sends the browser back to a tiny local web server.
+#[cfg(desktop)]
 const REDIRECT_URI: &str = "http://127.0.0.1:8898/callback";
+/// iPhone: Safari opens Spyclean again through its own link.
+#[cfg(mobile)]
+const REDIRECT_URI: &str = "spyclean://callback";
 const KEYRING_SERVICE: &str = "Spyclean";
 const KEYRING_USER: &str = "spotify-refresh-token";
 const SCOPES: &str = "streaming user-read-email user-read-private user-read-playback-state \
@@ -38,6 +44,9 @@ struct Access {
 #[derive(Default)]
 struct AppState {
     access: Mutex<Option<Access>>,
+    /// On mobile, the sign-in waiting for its spyclean://callback link.
+    #[cfg(mobile)]
+    pending_link: Mutex<Option<tokio::sync::oneshot::Sender<String>>>,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -182,6 +191,20 @@ async fn wait_for_callback(listener: TcpListener, expected_state: &str) -> Resul
     }
 }
 
+/// Reads the code out of spyclean://callback?code=…&state=… (mobile sign-in).
+#[cfg_attr(desktop, allow(dead_code))]
+fn code_from_link(link: &str, expected_state: &str) -> Result<String, String> {
+    let url = url::Url::parse(link).map_err(|e| e.to_string())?;
+    let q = |k: &str| url.query_pairs().find(|(key, _)| key == k).map(|(_, v)| v.into_owned());
+    if let Some(err) = q("error") {
+        return Err(if err == "access_denied" { "Sign-in was cancelled".into() } else { err });
+    }
+    if q("state").as_deref() != Some(expected_state) {
+        return Err("Sign-in failed (state mismatch). Please try again.".into());
+    }
+    q("code").ok_or_else(|| "Sign-in failed (no code returned)".into())
+}
+
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -224,9 +247,16 @@ async fn auth_login(app: AppHandle, state: State<'_, AppState>) -> Result<bool, 
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     let csrf = random_b64(16);
 
+    #[cfg(desktop)]
     let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT))
         .await
         .map_err(|e| format!("Could not listen on port {REDIRECT_PORT}: {e}"))?;
+    #[cfg(mobile)]
+    let link = {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        *state.pending_link.lock().await = Some(tx);
+        rx
+    };
 
     let mut auth = url::Url::parse("https://accounts.spotify.com/authorize").unwrap();
     auth.query_pairs_mut()
@@ -239,9 +269,18 @@ async fn auth_login(app: AppHandle, state: State<'_, AppState>) -> Result<bool, 
         .append_pair("state", &csrf);
     app.opener().open_url(auth.as_str(), None::<&str>).map_err(|e| e.to_string())?;
 
+    #[cfg(desktop)]
     let code = tokio::time::timeout(Duration::from_secs(300), wait_for_callback(listener, &csrf))
         .await
         .map_err(|_| "Sign-in timed out".to_string())??;
+    #[cfg(mobile)]
+    let code = {
+        let url = tokio::time::timeout(Duration::from_secs(300), link)
+            .await
+            .map_err(|_| "Sign-in timed out".to_string())?
+            .map_err(|_| "Sign-in was cancelled".to_string())?;
+        code_from_link(&url, &csrf)?
+    };
 
     token_request(
         &app,
@@ -301,6 +340,8 @@ struct AppInfo {
     version: String,
     electron: String,
     open_at_login: bool,
+    /// "windows", "macos", "linux", "ios" or "android": lets the interface hide desktop-only settings.
+    platform: &'static str,
 }
 
 #[tauri::command]
@@ -313,56 +354,98 @@ fn app_info(app: AppHandle) -> AppInfo {
             option_env!("SPYCLEAN_BUILD").unwrap_or("local"),
             tauri::VERSION
         ),
+        #[cfg(desktop)]
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
+        #[cfg(mobile)]
+        open_at_login: false,
+        platform: std::env::consts::OS,
     }
 }
 
 #[tauri::command]
 fn app_set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
-    let al = app.autolaunch();
-    if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())?;
-    Ok(al.is_enabled().unwrap_or(on))
+    #[cfg(desktop)]
+    {
+        let al = app.autolaunch();
+        if on { al.enable() } else { al.disable() }.map_err(|e| e.to_string())?;
+        Ok(al.is_enabled().unwrap_or(on))
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, on);
+        Err("Launch at startup isn't available on this device".into())
+    }
 }
 
 // ---------------- app ----------------
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
-
-    let media_keys = [
-        (Code::MediaPlayPause, "toggle"),
-        (Code::MediaTrackNext, "next"),
-        (Code::MediaTrackPrevious, "prev"),
-    ];
-
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .manage(AppState::default())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
-        ))
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(move |app, shortcut, event| {
-                    if event.state() != ShortcutState::Pressed {
-                        return;
-                    }
-                    for (code, action) in media_keys {
-                        if shortcut.key == code {
-                            let _ = app.emit("media", action);
+        .plugin(tauri_plugin_opener::init());
+
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
+        let media_keys = [
+            (Code::MediaPlayPause, "toggle"),
+            (Code::MediaTrackNext, "next"),
+            (Code::MediaTrackPrevious, "prev"),
+        ];
+        builder = builder
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                None,
+            ))
+            .plugin(
+                tauri_plugin_global_shortcut::Builder::new()
+                    .with_handler(move |app, shortcut, event| {
+                        if event.state() != ShortcutState::Pressed {
+                            return;
                         }
+                        for (code, action) in media_keys {
+                            if shortcut.key == code {
+                                let _ = app.emit("media", action);
+                            }
+                        }
+                    })
+                    .build(),
+            )
+            .setup(move |app| {
+                for (code, _) in media_keys {
+                    // Another app may already own a media key; that's fine.
+                    let _ = app.global_shortcut().register(Shortcut::new(None, code));
+                }
+                Ok(())
+            });
+    }
+
+    #[cfg(mobile)]
+    {
+        use tauri_plugin_deep_link::DeepLinkExt;
+        builder = builder.plugin(tauri_plugin_deep_link::init()).setup(|app| {
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    if url.scheme() != "spyclean" {
+                        continue;
                     }
-                })
-                .build(),
-        )
-        .setup(move |app| {
-            for (code, _) in media_keys {
-                // Another app may already own a media key; that's fine.
-                let _ = app.global_shortcut().register(Shortcut::new(None, code));
-            }
+                    let handle = handle.clone();
+                    let link = url.to_string();
+                    tauri::async_runtime::spawn(async move {
+                        let state = handle.state::<AppState>();
+                        if let Some(tx) = state.pending_link.lock().await.take() {
+                            let _ = tx.send(link);
+                        }
+                    });
+                }
+            });
             Ok(())
-        })
+        });
+    }
+
+    builder
         .invoke_handler(tauri::generate_handler![
             auth_status,
             auth_set_client_id,

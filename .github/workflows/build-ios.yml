@@ -1,0 +1,79 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [ios]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Tauri CLI
+        run: npm install --no-audit --no-fund
+
+      - name: Generate Xcode project
+        run: npm run tauri -- ios init --ci
+
+      # Build without a signing identity. AltStore / Sideloadly sign the .ipa with
+      # your own Apple ID when you install it.
+      - name: Turn off code signing
+        run: |
+          PBX=$(ls src-tauri/gen/apple/*.xcodeproj/project.pbxproj | head -n 1)
+          echo "Patching $PBX"
+          perl -pi -e 's/("?CODE_SIGN_IDENTITY(?:\[[^\]]*\])?"?) = [^;]*;/$1 = "";/g; s/CODE_SIGN_STYLE = [^;]*;/CODE_SIGN_STYLE = Manual;/g; s/DEVELOPMENT_TEAM = [^;]*;/DEVELOPMENT_TEAM = "";/g' "$PBX"
+          # Add CODE_SIGNING_ALLOWED/REQUIRED = NO to every build configuration.
+          perl -0pi -e 's/(buildSettings = \{)/$1\n\t\t\t\tCODE_SIGNING_ALLOWED = NO;\n\t\t\t\tCODE_SIGNING_REQUIRED = NO;/g' "$PBX"
+          grep -c "CODE_SIGNING_ALLOWED = NO" "$PBX"
+          xcodebuild -list -project "$(dirname "$PBX")"
+
+      # `tauri ios build` compiles the Rust code and archives the app. Its final
+      # "export" step needs signing and is expected to fail; the archive is what we want.
+      - name: Build app
+        continue-on-error: true
+        run: npm run tauri -- ios build --ci --target aarch64
+
+      - name: Package .ipa
+        run: |
+          APP=$(find src-tauri/gen/apple/build -type d -name "*.app" -path "*Applications*" | head -n 1)
+          [ -n "$APP" ] || APP=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -type d -name "*.app" -path "*iphoneos*" 2>/dev/null | head -n 1)
+          if [ -z "$APP" ]; then echo "::error::No .app was built"; find src-tauri/gen/apple/build -maxdepth 4 2>/dev/null | head -50; exit 1; fi
+          echo "Found $APP"
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          mkdir -p Payload && cp -R "$APP" Payload/
+          zip -qry "Spyclean-${VERSION}.ipa" Payload
+          ls -la *.ipa
+
+      - name: Keep build files
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spyclean-iOS
+          path: Spyclean-*.ipa
+
+      # Pre-release so it never replaces the Windows app's latest release (and its auto-updates).
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ios-v${VERSION}-build.${GITHUB_RUN_NUMBER}" Spyclean-*.ipa \
+            --prerelease \
+            --title "Spyclean ${VERSION} — iPhone (build ${GITHUB_RUN_NUMBER})" \
+            --notes "Unsigned iPhone build from the ios branch (commit ${GITHUB_SHA:0:7}). Install it with AltStore or Sideloadly using your Apple ID. See the README's iPhone section."
