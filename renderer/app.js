@@ -460,8 +460,9 @@ async function renderSettings(el, view) {
     prefs.theme = b.dataset.theme; savePrefs(); applyAppearance();
     document.querySelectorAll('#setTheme button').forEach((x) => x.classList.toggle('on', x === b));
   };
+  // Spatial sound settings only exist on Windows.
   if (info.platform && info.platform !== 'windows') $('spatialGroup')?.remove();
-  $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
+  else $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
   $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
   $('setCheckUpdate').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
