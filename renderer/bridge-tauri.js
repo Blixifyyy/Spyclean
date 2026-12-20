@@ -19,6 +19,8 @@
     onMedia: (cb) => listen('media', (e) => cb(e.payload)),
     openSoundSettings: () => call('open_sound_settings'),
     openExternal: (url) => call('open_external', { url }),
+    micaSupported: () => call('mica_supported'),
+    setWindowTheme: (theme) => call('set_window_theme', { theme }),
     eqStatus: () => call('eq_status'),
     eqApply: (enabled, gains) => call('eq_apply', { enabled, gains }),
     checkUpdate: () => call('update_check'),

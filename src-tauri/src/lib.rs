@@ -353,6 +353,37 @@ fn open_external(app: AppHandle, url: String) -> Result<(), String> {
     app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// True on Windows 11 (build 22000+), where the window gets the Mica backdrop.
+/// The interface then makes its background see-through so Mica shows.
+#[tauri::command]
+fn mica_supported() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+            .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+            .ok()
+            .and_then(|b| b.parse::<u32>().ok())
+            .map(|b| b >= 22000)
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Keeps the window frame and Mica tint in step with Spyclean's Background setting.
+#[tauri::command]
+fn set_window_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    let t = if theme == "light" { tauri::Theme::Light } else { tauri::Theme::Dark };
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_theme(Some(t)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // ---------------- app ----------------
 
 pub fn run() {
@@ -403,6 +434,8 @@ pub fn run() {
             app_set_open_at_login,
             open_sound_settings,
             open_external,
+            mica_supported,
+            set_window_theme,
             eq::eq_status,
             eq::eq_apply,
             updater::update_check,

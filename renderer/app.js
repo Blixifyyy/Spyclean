@@ -83,7 +83,10 @@ function applyAppearance() {
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkFor(accent));
   for (const [id] of THEMES) root.classList.toggle(`theme-${id}`, prefs.theme === id && id !== 'dark');
+  window.spyclean?.setWindowTheme?.(prefs.theme === 'light' ? 'light' : 'dark').catch(() => {});
 }
+// Windows 11: let the Mica backdrop show through (not with Midnight, which is pure black).
+window.spyclean?.micaSupported?.().then((ok) => document.documentElement.classList.toggle('mica', !!ok)).catch(() => {});
 applyAppearance();
 
 // Links marked target="_blank" open in the default browser.
