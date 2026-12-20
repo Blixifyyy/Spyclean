@@ -2,6 +2,9 @@
 //! loopback redirect), token refresh, secure token storage, media keys and
 //! launch-at-startup. The interface itself lives in ../renderer.
 
+mod eq;
+mod local;
+mod spotify_bg;
 mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -377,15 +380,57 @@ fn app_set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
     }
 }
 
-/// Opens Windows Settings → Sound, where spatial sound (Windows Sonic /
-/// Dolby Atmos for Headphones) is turned on for the output device.
+/// Opens a link in the default browser. Only a few known sites are allowed,
+/// so page content can't use this to open arbitrary programs or URLs.
 #[tauri::command]
-fn open_sound_settings(app: AppHandle) -> Result<(), String> {
-    if cfg!(windows) {
-        app.opener().open_url("ms-settings:sound", None::<&str>).map_err(|e| e.to_string())
-    } else {
-        Err("Spatial sound settings are only available on Windows".into())
+fn open_external(app: AppHandle, url: String) -> Result<(), String> {
+    const ALLOWED: [&str; 3] = [
+        "https://developer.spotify.com/",
+        "https://github.com/Blixifyyy/Spyclean/",
+        "https://github.com/Blixifyyy/tonearm/", // old name; GitHub redirects it
+    ];
+    if !ALLOWED.iter().any(|prefix| url.starts_with(prefix)) {
+        return Err("That link can't be opened from Spyclean".into());
     }
+    app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// True on Windows 11 (build 22000+), where the window gets the Mica backdrop.
+/// The interface then makes its background see-through so Mica shows.
+#[tauri::command]
+fn mica_supported() -> bool {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+        RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+            .and_then(|k| k.get_value::<String, _>("CurrentBuildNumber"))
+            .ok()
+            .and_then(|b| b.parse::<u32>().ok())
+            .map(|b| b >= 22000)
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Keeps the window frame and Mica tint in step with Spyclean's Background setting.
+#[tauri::command]
+fn set_window_theme(app: AppHandle, theme: String) -> Result<(), String> {
+    let t = if theme == "light" { tauri::Theme::Light } else { tauri::Theme::Dark };
+    if let Some(w) = app.get_webview_window("main") {
+        w.set_theme(Some(t)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Puts the window in (or takes it out of) true full screen, covering the taskbar.
+#[tauri::command]
+fn set_fullscreen(app: AppHandle, on: bool) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("No window")?;
+    w.set_fullscreen(on).map_err(|e| e.to_string())
 }
 
 // ---------------- app ----------------
@@ -394,26 +439,28 @@ fn open_sound_settings(app: AppHandle) -> Result<(), String> {
 pub fn run() {
     let mut builder = tauri::Builder::default()
         .manage(AppState::default())
-        .plugin(tauri_plugin_opener::init());
-
-    #[cfg(desktop)]
-    {
-        use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut, ShortcutState};
-        let media_keys = [
-            (Code::MediaPlayPause, "toggle"),
-            (Code::MediaTrackNext, "next"),
-            (Code::MediaTrackPrevious, "prev"),
-        ];
-        builder = builder
-            .plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                None,
-            ))
-            .plugin(
-                tauri_plugin_global_shortcut::Builder::new()
-                    .with_handler(move |app, shortcut, event| {
-                        if event.state() != ShortcutState::Pressed {
-                            return;
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
+        // Files dropped on the window are handed to the interface to play.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let paths: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+                let _ = window.emit("local-drop", paths);
+            }
+        })
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    if event.state() != ShortcutState::Pressed {
+                        return;
+                    }
+                    for (code, action) in media_keys {
+                        if shortcut.key == code {
+                            let _ = app.emit("media", action);
                         }
                         for (code, action) in media_keys {
                             if shortcut.key == code {
@@ -442,21 +489,18 @@ pub fn run() {
                     if url.scheme() != "spyclean" {
                         continue;
                     }
-                    let handle = handle.clone();
-                    let link = url.to_string();
-                    tauri::async_runtime::spawn(async move {
-                        // Take the waiting sender out first, so the lock is released before `state` goes away.
-                        let waiting = {
-                            let state = handle.state::<AppState>();
-                            let mut slot = state.pending_link.lock().await;
-                            slot.take()
-                        };
-                        if let Some(tx) = waiting {
-                            let _ = tx.send(link);
-                        }
-                    });
-                }
-            });
+                })
+                .build(),
+        )
+        .setup(move |app| {
+            // Let the interface read the music folders added in earlier sessions.
+            local::restore_scope(app.handle());
+            // The equalizer was removed in 1.7.0: undo what it added to Equalizer APO.
+            eq::remove_leftovers();
+            for (code, _) in media_keys {
+                // Another app may already own a media key; that's fine.
+                let _ = app.global_shortcut().register(Shortcut::new(None, code));
+            }
             Ok(())
         });
     }
@@ -471,10 +515,28 @@ pub fn run() {
             auth_redirect_uri,
             app_info,
             app_set_open_at_login,
-            open_sound_settings,
+            open_external,
+            mica_supported,
+            set_fullscreen,
+            spotify_bg::spotify_bg_start,
+            spotify_bg::spotify_bg_show,
+            spotify_bg::computer_name,
+            set_window_theme,
+            local::local_library,
+            local::local_add_folder,
+            local::local_remove_folder,
+            local::local_scan,
+            local::local_open_files,
+            local::local_tracks_for_paths,
+            local::local_cover,
             updater::update_check,
             updater::update_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Spyclean");
+        .build(tauri::generate_context!())
+        .expect("error while running Spyclean")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                spotify_bg::restore_on_exit();
+            }
+        });
 }

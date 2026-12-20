@@ -9,6 +9,20 @@ const img = (images, size = 300) => {
   return (sorted.find((i) => (i.width || 0) >= size) || sorted[sorted.length - 1]).url;
 };
 const artists = (list) => (list || []).map((a) => a.name).join(', ');
+// Profile picture, or the first letter of the name on an accent circle.
+function avatarHtml(me, id = '', cls = 'avatar') {
+  const pic = img(me?.images, 64);
+  const name = me?.display_name || me?.id || '?';
+  const idAttr = id ? ` id="${id}"` : '';
+  return pic
+    ? `<img${idAttr} class="${cls}" src="${esc(pic)}" alt="">`
+    : `<span${idAttr} class="${cls} avatar-letter" aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase())}</span>`;
+}
+
+// Artist names that open the artist's page.
+const artistId = (a) => a?.id || (a?.uri || '').split(':').pop();
+const artistLinks = (list) => (list || []).map((a) => artistId(a)
+  ? `<a class="artist-link" data-artist="${esc(artistId(a))}">${esc(a.name)}</a>` : esc(a.name)).join(', ');
 
 let toastTimer;
 function toast(msg) {
@@ -20,9 +34,23 @@ function toast(msg) {
 }
 
 // ---------------- Web API ----------------
+// Spotify lowers the most results some endpoints return per request for
+// developer-mode apps, and answers "Invalid limit" above it. Learned maximums
+// are kept per endpoint so later requests (and paging) ask for an allowed amount.
+const limitCaps = new Map();
+const LIMIT_STEPS = [20, 10, 5, 1];
+const endpointKey = (url) => url.pathname.replace(/\/[0-9A-Za-z]{22}(?=\/|$)/g, '/:id');
+function withCap(url) {
+  const cap = limitCaps.get(endpointKey(url));
+  const limit = Number(url.searchParams.get('limit'));
+  if (cap && limit > cap) url.searchParams.set('limit', String(cap));
+  return url;
+}
+
 async function api(path, opts = {}) {
   const token = await window.spyclean.getToken();
-  const res = await fetch(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`, {
+  const url = withCap(new URL(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`));
+  const res = await fetch(url.toString(), {
     ...opts,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
@@ -33,6 +61,12 @@ async function api(path, opts = {}) {
   }
   const text = await res.text();
   const body = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+  const limit = Number(url.searchParams.get('limit'));
+  if (res.status === 400 && limit > 1 && /invalid limit/i.test(body?.error?.message || '')) {
+    const lower = LIMIT_STEPS.find((n) => n < limit);
+    limitCaps.set(endpointKey(url), lower);
+    return api(url.toString(), opts);
+  }
   if (!res.ok) {
     const err = new Error((body && body.error && body.error.message) || `Request failed (${res.status})`);
     err.status = res.status;
@@ -54,7 +88,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', spotifyBg: false, spotifyQuality: '' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -78,8 +112,22 @@ function applyAppearance() {
   root.style.setProperty('--accent', accent);
   root.style.setProperty('--accent-ink', inkFor(accent));
   for (const [id] of THEMES) root.classList.toggle(`theme-${id}`, prefs.theme === id && id !== 'dark');
+  window.spyclean?.setWindowTheme?.(prefs.theme === 'light' ? 'light' : 'dark').catch(() => {});
 }
+// Windows 11: let the Mica backdrop show through (not with Midnight, which is pure black).
+window.spyclean?.micaSupported?.().then((ok) => document.documentElement.classList.toggle('mica', !!ok)).catch(() => {});
 applyAppearance();
+
+// Links marked target="_blank" open in the default browser.
+function openLink(url) {
+  if (window.spyclean.openExternal) window.spyclean.openExternal(url).catch((e) => toast(e.message));
+  else window.open(url, '_blank');
+}
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[target="_blank"]');
+  if (a) { e.preventDefault(); openLink(a.href); }
+});
+
 
 // ---------------- state ----------------
 const state = {
@@ -141,12 +189,15 @@ $('logoutBtn').onclick = async () => {
 
 async function startApp() {
   $('app').classList.remove('hidden');
-  if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
+  if (prefs.spotifyBg && window.spyclean.spotifyBgStart) { startRemote(null); startSpotifyBackground(false); }
+  else if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
   else if (await drmStatus()) loadSdk();
   else startRemote(platform.mobile ? null : 'This window can\'t play Spotify audio itself, so Spyclean is controlling your other Spotify devices.');
   try {
     const me = await api('/me');
     $('userName').textContent = me.display_name || me.id;
+    state.me = me;
+    $('userAvatar').outerHTML = avatarHtml(me, 'userAvatar');
     if (me.product && me.product !== 'premium') toast('This account is not Premium, so in-app playback is unavailable.');
   } catch (e) { toast(e.message); }
   loadSidebar();
@@ -159,7 +210,9 @@ async function loadSidebar() {
   try {
     const lists = await pages('/me/playlists?limit=50', 300);
     $('playlists').innerHTML = lists.filter(Boolean).map((p) =>
-      `<button class="pl-item" data-pl="${esc(p.id)}" title="${esc(p.name)}">${esc(p.name)}</button>`).join('')
+      `<button class="pl-item" data-pl="${esc(p.id)}" title="${esc(p.name)}">${img(p.images, 60)
+        ? `<img class="pl-thumb" src="${esc(img(p.images, 60))}" alt="" loading="lazy">`
+        : '<span class="pl-thumb pl-thumb-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="17" r="2.6"/><path d="M10.6 17V6l8-2v11"/><circle cx="16" cy="15" r="2.6"/></svg></span>'}<span class="pl-name">${esc(p.name)}</span></button>`).join('')
       || '<div class="muted small" style="padding:8px 12px">No playlists yet</div>';
   } catch (e) { toast(`Playlists: ${e.message}`); }
 }
@@ -241,8 +294,8 @@ function trackTable(tracks, { context, showAlbum = true, showArt = true } = {}) 
     return `<tr class="row" data-uri="${esc(t.uri)}" data-index="${i}">
       <td><span class="num">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></td>
       <td><div class="tt">${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : ''}
-        <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${esc(artists(t.artists))}</div></div></div></td>
-      ${showAlbum ? `<td class="muted">${esc(t.album?.name || '')}</td>` : ''}
+        <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${artistLinks(t.artists)}</div></div></div></td>
+      ${showAlbum ? `<td class="muted">${t.album?.id ? `<a class="artist-link" data-album="${esc(t.album.id)}">${esc(t.album.name)}</a>` : esc(t.album?.name || '')}</td>` : ''}
       <td>${fmt(t.duration_ms)}</td></tr>`;
   }).join('');
   const key = String(++tableSeq);
@@ -257,7 +310,25 @@ function hero({ kind, title, sub, images, playAction }) {
 }
 
 // Clicks inside the content area
+// Artist and album names (and the player bar's cover) open their pages.
+function openArtistFromClick(e) {
+  const link = e.target.closest('[data-artist], [data-album]');
+  if (!link) return false;
+  e.preventDefault(); e.stopPropagation();
+  if (link.dataset.artist) navigate({ type: 'artist', id: link.dataset.artist });
+  else navigate({ type: 'album', id: link.dataset.album });
+  return true;
+}
+$('npArtist').addEventListener('click', openArtistFromClick);
+$('npArt').addEventListener('click', () => {
+  if (isLocal()) return window.localPlayer.openCurrentAlbum();
+  const t = state.playback?.track_window?.current_track;
+  const id = t?.album?.id || (t?.album?.uri || '').split(':').pop();
+  if (id) navigate({ type: 'album', id });
+});
+
 $('view').addEventListener('click', (e) => {
+  if (openArtistFromClick(e)) return;
   const cp = e.target.closest('[data-card-play]');
   if (cp) {
     e.stopPropagation();
@@ -279,7 +350,7 @@ $('view').addEventListener('click', (e) => {
 });
 $('view').addEventListener('dblclick', (e) => {
   const row = e.target.closest('tr.row');
-  if (!row) return;
+  if (!row || row.classList.contains('local-row')) return; // local songs are handled in local.js
   const p = playInfo(row.closest('.tracks'));
   if (p.context) playContext(p.context, row.dataset.uri);
   else playUris(p.uris || [row.dataset.uri], row.dataset.uri);
@@ -356,17 +427,67 @@ async function renderAlbum(el, view) {
 }
 
 async function renderArtist(el, view) {
-  const [ar, top, albums] = await Promise.allSettled([
-    api(`/artists/${view.id}`),
-    api(`/artists/${view.id}/top-tracks`),
-    api(`/artists/${view.id}/albums?include_groups=album,single&limit=24`),
+  const ar = await api(`/artists/${view.id}`);
+  if (state.current !== view) return;
+  const name = ar.name || 'Artist';
+  const byThisArtist = (item) => (item?.artists || []).some((a) => a.id === view.id);
+  // Search can stand in when Spotify restricts the artist endpoints for developer-mode apps.
+  // Search 10 at a time (the most some accounts are allowed per request) and page with offset.
+  const searchFor = async (type, total) => {
+    const key = `${type}s`;
+    const items = [];
+    for (let offset = 0; offset < total; offset += 10) {
+      const r = await api(`/search?${new URLSearchParams({ q: `artist:"${name}"`, type, limit: '10', offset: String(offset) })}`);
+      const page = r?.[key]?.items || [];
+      items.push(...page.filter(Boolean));
+      if (page.length < 10 || !r?.[key]?.next) break;
+    }
+    return { [key]: { items } };
+  };
+
+  const [top, albums] = await Promise.all([
+    (async () => {
+      try {
+        const r = await api(`/artists/${view.id}/top-tracks`);
+        if (r?.tracks?.length) return r.tracks;
+      } catch {}
+      const r = await searchFor('track', 50);
+      return (r?.tracks?.items || []).filter(byThisArtist);
+    })().catch((e) => ({ error: e.message })),
+    (async () => {
+      try {
+        const items = await pages(`/artists/${view.id}/albums?include_groups=album,single&limit=10`, 200);
+        if (items.length) return items;
+      } catch {}
+      const r = await searchFor('album', 50);
+      return (r?.albums?.items || []).filter(byThisArtist);
+    })().catch((e) => ({ error: e.message })),
   ]);
   if (state.current !== view) return;
-  if (ar.status !== 'fulfilled') throw ar.reason;
-  const a = ar.value;
-  let html = hero({ kind: 'Artist', title: a.name, sub: a.genres?.slice(0, 3).map(esc).join(', ') || '', images: a.images, playAction: a.uri });
-  if (top.status === 'fulfilled' && top.value.tracks?.length) html += `<h2 class="section">Popular</h2>${trackTable(top.value.tracks.slice(0, 10))}`;
-  if (albums.status === 'fulfilled') html += grid('Discography', albums.value.items);
+
+  const bits = [];
+  if (ar.followers?.total) bits.push(`${ar.followers.total.toLocaleString()} followers`);
+  if (ar.genres?.length) bits.push(ar.genres.slice(0, 3).join(', '));
+  let html = hero({ kind: 'Artist', title: name, sub: esc(bits.join(' · ')), images: ar.images, playAction: ar.uri });
+
+  if (top.error) html += `<h2 class="section">Popular</h2><div class="empty">Couldn't load songs: ${esc(top.error)}</div>`;
+  else if (top.length) {
+    // Most popular first, no duplicate titles.
+    const seen = new Set();
+    const list = [...top].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
+      .filter((t) => { const k = t.name.toLowerCase(); return !seen.has(k) && seen.add(k); });
+    html += `<h2 class="section">Popular</h2>${trackTable(list.slice(0, 10))}`;
+  }
+
+  if (albums.error) html += `<h2 class="section">Discography</h2><div class="empty">Couldn't load albums: ${esc(albums.error)}</div>`;
+  else {
+    const seen = new Set();
+    const unique = albums.filter((a) => { const k = `${a.album_type}:${a.name.toLowerCase()}`; return !seen.has(k) && seen.add(k); })
+      .sort((a, b) => (b.release_date || '').localeCompare(a.release_date || ''));
+    html += grid('Albums', unique.filter((a) => a.album_type === 'album'));
+    html += grid('Singles & EPs', unique.filter((a) => a.album_type !== 'album'));
+    if (!unique.length && !top.length) html += '<div class="empty">Spotify didn\'t return any music for this artist.</div>';
+  }
   el.innerHTML = html;
 }
 
@@ -390,8 +511,8 @@ async function renderSettings(el, view) {
     <h1 style="margin:8px 0 18px">Settings</h1>
 
     <div class="set-group"><h3>Account</h3>
-      <div class="set-row"><div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
-        <div class="hint">${esc(me?.email || '')}</div></div>
+      <div class="set-row"><div class="acct">${avatarHtml(me, '', 'avatar big')}<div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
+        <div class="hint">${esc(me?.email || '')}</div></div></div>
         ${pill(me?.product === 'premium', 'Premium', esc(me?.product || 'unknown'))}</div>
       <div class="set-row"><div><div class="lbl">Sign out</div><div class="hint">Removes the saved login from this device.</div></div>
         <button class="btn ghost danger" id="setLogout">Sign out</button></div>
@@ -422,10 +543,17 @@ async function renderSettings(el, view) {
           : prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
-    <div class="set-group desktop-only" id="spatialGroup"><h3>Spatial sound</h3>
-      <div class="set-row"><div><div class="lbl">Dolby Atmos for Headphones / Windows Sonic</div>
-        <div class="hint">Spotify streams in stereo, so there's no true Atmos to play. Windows can add a virtual surround effect to everything you hear, Spotify included. Turn it on under your output device → Spatial sound. Dolby Atmos for Headphones needs the Dolby Access app from the Microsoft Store.</div></div>
-        <button class="btn ghost" id="setSpatial">Open sound settings</button></div>
+    <div class="set-group" id="bgGroup"><h3>Spotify app</h3>
+      <div class="set-row"><div><div class="lbl">Run Spotify in the background</div>
+        <div class="hint">Spyclean starts the Spotify app if needed, hides its window and plays through it, so only Spyclean is on screen. Spotify plays at the quality set in its own Settings → Audio quality (Lossless with Premium). Its window comes back when you close Spyclean.</div></div>
+        <label class="switch"><input type="checkbox" id="setSpotifyBg" ${prefs.spotifyBg ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Show the Spotify window</div><div class="hint">Brings Spotify's window back, for example to change its settings.</div></div>
+        <button class="btn ghost" id="setShowSpotify">Show Spotify</button></div>
+      <div class="set-row"><div><div class="lbl">Quality badge</div>
+        <div class="hint">Spotify doesn't tell other apps which quality it's streaming, so choose what you set in the Spotify app (Settings → Audio quality). Spyclean shows it next to the song while music plays through this PC's Spotify app.</div></div>
+        <select id="setQuality" class="device-select">
+          ${[['', "Don't show"], ['lossless', 'Lossless'], ['veryhigh', 'Very high'], ['high', 'High'], ['normal', 'Normal'], ['auto', 'Automatic']].map(([v, n]) => `<option value="${v}" ${prefs.spotifyQuality === v ? 'selected' : ''}>${n}</option>`).join('')}
+        </select></div>
     </div>
 
     <div class="set-group desktop-only"><h3>Playback check</h3>
@@ -474,9 +602,17 @@ async function renderSettings(el, view) {
     prefs.theme = b.dataset.theme; savePrefs(); applyAppearance();
     document.querySelectorAll('#setTheme button').forEach((x) => x.classList.toggle('on', x === b));
   };
-  // Spatial sound settings only exist on Windows.
-  if (info.platform && info.platform !== 'windows') $('spatialGroup')?.remove();
-  else $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
+  // Spotify app in the background (Windows only).
+  if (info.platform && info.platform !== 'windows') $('bgGroup')?.remove();
+  else {
+    $('setSpotifyBg').onchange = (e) => {
+      prefs.spotifyBg = e.target.checked; savePrefs();
+      if (prefs.spotifyBg) startSpotifyBackground(true);
+      else window.spyclean.spotifyBgShow?.().catch(() => {});
+    };
+    $('setShowSpotify').onclick = () => window.spyclean.spotifyBgShow?.().catch((err) => toast(err.message));
+    $('setQuality').onchange = (e) => { prefs.spotifyQuality = e.target.value; savePrefs(); updateQualityBadge(); };
+  }
   $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
   $('setCheckUpdate').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
@@ -528,14 +664,14 @@ async function installUpdate() {
   const info = updates.info;
   if (!info || updates.installing) return;
   // The portable .exe can't be replaced by the installer: just open the release page.
-  if (info.portable) { window.open(info.releaseUrl, '_blank'); return; }
+  if (info.portable) { openLink(info.releaseUrl); return; }
   updates.installing = true;
   $('updateNow').disabled = true;
   $('updateLater').classList.add('hidden');
   $('updateText').textContent = 'Downloading update…';
   try {
     await window.spyclean.installUpdate(); // Spyclean closes and reopens when this succeeds
-    $('updateText').textContent = 'Installing… Spyclean will reopen in a moment.';
+    $('updateText').textContent = 'Installing in the background… Spyclean will close and reopen in a few seconds.';
   } catch (e) {
     toast(e.message);
     $('updateText').textContent = 'The update didn\'t install.';
@@ -591,14 +727,67 @@ function loadSdk() {
 // "&device_id=…" for in-app playback; empty in remote mode (Spotify uses the active device).
 const dev = (sep = '&') => (state.remote || !state.deviceId ? '' : `${sep}device_id=${state.deviceId}`);
 
+// "spotify" or "local": which player the bar and controls are driving.
+state.source = 'spotify';
+const isLocal = () => state.source === 'local';
+
 async function startPlayback(body) {
   if (!state.remote && !state.deviceId) return toast('The player is still starting. Try again in a moment.');
+  window.localPlayer?.stop();
   try {
     await api(`/me/player/play${dev('?')}`, { method: 'PUT', body: JSON.stringify(body) });
     if (state.remote) setTimeout(pollRemote, 400);
   } catch (e) {
     toast(e.status === 404 ? 'No active Spotify device. Open Spotify on your phone or PC, or pick a device at the bottom right.' : e.message);
   }
+}
+
+// ---------------- quality badge ----------------
+// Spotify's API doesn't report stream quality, so for Spotify the badge shows what
+// the user says they set in the Spotify app, only while this PC's Spotify app plays.
+// Local files show their real format.
+const QUALITY_NAMES = { lossless: 'Lossless', veryhigh: 'Very high', high: 'High', normal: 'Normal', auto: 'Automatic' };
+function updateQualityBadge(localText) {
+  const b = $('npQuality');
+  let text = '', tip = '', lossless = false;
+  if (isLocal()) {
+    text = localText ?? b.dataset.local ?? '';
+    tip = 'Read from the file';
+    lossless = /FLAC|WAV|ALAC|AIFF/.test(text);
+  } else if (state.remote && prefs.spotifyQuality && state.playback) {
+    const here = state.computerName && state.playback.deviceName &&
+      state.playback.deviceName.toLowerCase() === state.computerName.toLowerCase();
+    if (here) {
+      text = QUALITY_NAMES[prefs.spotifyQuality] || '';
+      tip = 'As set in the Spotify app (Settings → Audio quality). Spotify doesn\'t report the live quality to other apps.';
+      lossless = prefs.spotifyQuality === 'lossless';
+    }
+  }
+  if (localText !== undefined) b.dataset.local = localText;
+  b.textContent = text;
+  b.title = tip;
+  b.classList.toggle('hidden', !text);
+  b.classList.toggle('lossless', lossless);
+}
+
+// ---------------- Spotify app in the background (Windows) ----------------
+async function startSpotifyBackground(announce) {
+  try {
+    state.computerName = state.computerName || await window.spyclean.computerName?.();
+    const st = await window.spyclean.spotifyBgStart();
+    if (st.started === 'not-found') return toast('Couldn\'t find the Spotify app. Install it from spotify.com or the Microsoft Store.');
+    if (announce) toast(st.running ? 'Spotify is now running in the background.' : 'Starting Spotify in the background…');
+    // Once this PC's Spotify shows up as a device, make it the one Spyclean plays on.
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const { devices } = await api('/me/player/devices');
+      const mine = devices.find((d) => d.name.toLowerCase() === (state.computerName || '').toLowerCase());
+      if (!mine) continue;
+      if (!devices.some((d) => d.is_active)) await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [mine.id], play: false }) });
+      loadDevices?.();
+      return;
+    }
+  } catch (e) { toast(e.message); }
 }
 
 // ---------------- remote-control mode ----------------
@@ -647,6 +836,7 @@ async function pollRemote() {
       repeat_mode: { off: 0, context: 1, track: 2 }[p.repeat_state] ?? 0,
       track_window: { current_track: p.item },
       volume: p.device?.volume_percent,
+      deviceName: p.device?.name || '',
     });
   } catch {}
 }
@@ -658,6 +848,11 @@ function playUris(uris, startUri) {
 }
 
 async function onPlayerState(s) {
+  if (isLocal()) {
+    // A local file is playing. If Spotify starts playing somewhere else, hand the bar back to it.
+    if (window.localPlayer?.shouldYield(s)) window.localPlayer.stop();
+    else { state.playback = s; state.stateAt = performance.now(); return; }
+  }
   const prevUri = state.playback?.track_window?.current_track?.uri;
   state.playback = s;
   state.stateAt = performance.now();
@@ -665,8 +860,11 @@ async function onPlayerState(s) {
   const t = s.track_window.current_track;
   $('playBtn').innerHTML = s.paused ? '&#9654;' : '&#10074;&#10074;';
   $('npTitle').textContent = t?.name || 'Nothing playing';
-  $('npArtist').textContent = artists(t?.artists);
-  const art = img(t?.album?.images, 64);
+  $('npArtist').innerHTML = artistLinks(t?.artists);
+  // A 300 px cover keeps the bar sharp on high-DPI screens; full screen uses the largest one.
+  const art = img(t?.album?.images, 300);
+  const full = img(t?.album?.images, 640);
+  if (full) $('npArt').dataset.full = full; else delete $('npArt').dataset.full;
   if (art && $('npArt').getAttribute('src') !== art) {
     $('npArt').src = art;
     for (const id of ['npArt', 'npTitle', 'npArtist']) { const n = $(id); n.classList.remove('swap'); void n.offsetWidth; n.classList.add('swap'); }
@@ -679,12 +877,13 @@ async function onPlayerState(s) {
   $('repeatBtn').innerHTML = state.repeat === 'track' ? '&#8635;<sup style="font-size:9px">1</sup>' : '&#8635;';
   document.title = t ? `${t.name} · ${artists(t.artists)}` : 'Spyclean';
   updateMediaSession(t, s);
+  updateQualityBadge();
   if (t && t.uri !== prevUri) { markPlaying(); refreshLiked(t); }
 }
 
 function markPlaying() {
   const uri = state.playback?.track_window?.current_track?.uri;
-  document.querySelectorAll('tr.row').forEach((r) => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
+  document.querySelectorAll('tr.row:not(.local-row)').forEach((r) => r.classList.toggle('playing', !!uri && r.dataset.uri === uri));
 }
 
 async function refreshLiked(track) {
@@ -712,7 +911,8 @@ $('likeBtn').onclick = async () => {
 // Smooth progress bar between SDK updates
 function tick() {
   const s = state.playback;
-  if (s && !state.seeking) {
+  if (isLocal()) window.localPlayer?.tick();
+  else if (s && !state.seeking) {
     const pos = Math.min(s.duration, s.position + (s.paused ? 0 : performance.now() - state.stateAt));
     $('seek').value = s.duration ? Math.round((pos / s.duration) * 1000) : 0;
     $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
@@ -728,10 +928,12 @@ $('volume').addEventListener('input', fillVolume);
 $('seek').addEventListener('input', () => {
   state.seeking = true;
   $('seek').style.setProperty('--pct', `${$('seek').value / 10}%`);
+  if (isLocal()) return window.localPlayer?.previewSeek(Number($('seek').value) / 1000);
   const s = state.playback;
   if (s) $('posTime').textContent = fmt((Number($('seek').value) / 1000) * s.duration);
 });
 $('seek').addEventListener('change', async () => {
+  if (isLocal()) { window.localPlayer?.seek(Number($('seek').value) / 1000); state.seeking = false; return; }
   const s = state.playback;
   const ms = s ? Math.round((Number($('seek').value) / 1000) * s.duration) : 0;
   if (s && state.player) await state.player.seek(ms);
@@ -741,6 +943,8 @@ $('seek').addEventListener('change', async () => {
 let volTimer;
 $('volume').addEventListener('input', () => {
   const v = Number($('volume').value);
+  window.localPlayer?.setVolume(v / 100);
+  if (isLocal()) return;
   if (state.player) return state.player.setVolume(v / 100);
   if (state.remote) {
     clearTimeout(volTimer);
@@ -750,19 +954,21 @@ $('volume').addEventListener('input', () => {
 
 const remoteCall = (method, path) => api(path, { method }).then(() => setTimeout(pollRemote, 350)).catch((e) => toast(e.message));
 const controls = {
-  toggle: () => state.player ? state.player.togglePlay()
+  toggle: () => isLocal() ? window.localPlayer.toggle() : state.player ? state.player.togglePlay()
     : state.remote && remoteCall('PUT', state.playback && !state.playback.paused ? '/me/player/pause' : '/me/player/play'),
-  next: () => state.player ? state.player.nextTrack() : state.remote && remoteCall('POST', '/me/player/next'),
-  prev: () => state.player ? state.player.previousTrack() : state.remote && remoteCall('POST', '/me/player/previous'),
+  next: () => isLocal() ? window.localPlayer.next() : state.player ? state.player.nextTrack() : state.remote && remoteCall('POST', '/me/player/next'),
+  prev: () => isLocal() ? window.localPlayer.prev() : state.player ? state.player.previousTrack() : state.remote && remoteCall('POST', '/me/player/previous'),
 };
 $('playBtn').onclick = controls.toggle;
 $('nextBtn').onclick = controls.next;
 $('prevBtn').onclick = controls.prev;
 $('shuffleBtn').onclick = async () => {
+  if (isLocal()) return window.localPlayer.toggleShuffle();
   const on = !state.playback?.shuffle;
   try { await api(`/me/player/shuffle?state=${on}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };
 $('repeatBtn').onclick = async () => {
+  if (isLocal()) return window.localPlayer.cycleRepeat();
   const next = { off: 'context', context: 'track', track: 'off' }[state.repeat];
   try { await api(`/me/player/repeat?state=${next}${dev()}`, { method: 'PUT' }); if (state.remote) setTimeout(pollRemote, 350); } catch (e) { toast(e.message); }
 };

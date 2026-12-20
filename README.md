@@ -25,6 +25,18 @@ code-signed: click **More info → Run anyway**.
 The installer is about 2 MB, because Tauri uses the
 Microsoft Edge WebView2 engine that's already built into Windows.
 
+## Local music
+Spyclean also plays audio files on your PC. Open **Local music** in the sidebar, click **Add folder**
+and pick the folders where your music is (Spyclean remembers them and only reads those folders).
+You can also use **Open files**, or drag files or folders onto the window.
+
+- Plays **MP3, FLAC, WAV, AAC/M4A, OGG and Opus**. WMA and Apple Lossless (ALAC) files are listed
+  but can't be played, because Windows' web engine can't decode them.
+- Songs and Albums views with cover art and a filter box, shuffle and repeat, media keys and the
+  Windows media overlay.
+- The same player bar controls whichever is playing: starting a local song pauses Spotify and
+  starting a Spotify song stops the local one.
+
 ## How playback works here
 Spyclean first checks whether the window can play Spotify's copy-protected (Widevine) audio.
 - **If it can**, music plays inside Spyclean.
