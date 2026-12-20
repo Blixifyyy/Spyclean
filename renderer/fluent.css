@@ -295,3 +295,12 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
   .fs-art { width: min(46vh, 70vw); }
   .fs-info { width: 100%; }
 }
+
+/* profile picture */
+.user { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
+.user #userName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; flex: none; background: var(--panel-2); }
+.avatar.big { width: 40px; height: 40px; }
+.avatar-letter { display: inline-grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 13px; }
+.avatar.big.avatar-letter { font-size: 17px; }
+.acct { display: flex; align-items: center; gap: 14px; }

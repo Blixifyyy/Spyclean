@@ -43,7 +43,7 @@
       <div class="side-head">Your playlists</div>
       <div id="playlists" class="playlists"></div>
       <div class="side-foot">
-        <span id="userName" class="muted small"></span>
+        <span class="user"><span id="userAvatar" class="avatar" aria-hidden="true"></span><span id="userName" class="muted small"></span></span>
         <button id="logoutBtn" class="link small">Sign out</button>
       </div>
     </aside>
@@ -86,11 +86,11 @@
         </div>
       </div>
       <div class="extra">
-        <button id="fsBtn" class="icon-btn" title="Full screen (F11)"><svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         <span id="deviceState" class="muted small">Connecting…</span>
         <select id="deviceSelect" class="device-select hidden" title="Play on"></select>
         <span class="vol-icon">&#128266;</span>
         <input id="volume" type="range" min="0" max="100" value="60" />
+        <button id="fsBtn" class="icon-btn" title="Full screen (F11)"><svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
     </footer>
   </div>

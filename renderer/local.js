@@ -305,7 +305,7 @@
     markPlayingLocal();
     const url = await coverFor(t);
     if (L.current !== t) return;
-    if (url) $('npArt').src = url;
+    if (url) { $('npArt').src = url; $('npArt').dataset.full = url; } else delete $('npArt').dataset.full;
     if ('mediaSession' in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: t.title, artist: t.artist, album: t.album, artwork: url ? [{ src: url, sizes: '512x512' }] : [],

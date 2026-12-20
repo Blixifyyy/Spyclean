@@ -8,7 +8,7 @@
   // The bar's elements are the source of truth; copy what changed each frame.
   function sync() {
     if (!open) return;
-    const art = $('npArt').getAttribute('src');
+    const art = $('npArt').dataset.full || $('npArt').getAttribute('src');
     if ($('fsArt').getAttribute('src') !== art) {
       if (art) { $('fsArt').src = art; $('fsBg').src = art; } else { $('fsArt').removeAttribute('src'); $('fsBg').removeAttribute('src'); }
       fs.classList.toggle('no-art', !art);

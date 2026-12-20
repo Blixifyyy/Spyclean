@@ -10,6 +10,16 @@ const img = (images, size = 300) => {
   return (sorted.find((i) => (i.width || 0) >= size) || sorted[sorted.length - 1]).url;
 };
 const artists = (list) => (list || []).map((a) => a.name).join(', ');
+// Profile picture, or the first letter of the name on an accent circle.
+function avatarHtml(me, id = '', cls = 'avatar') {
+  const pic = img(me?.images, 64);
+  const name = me?.display_name || me?.id || '?';
+  const idAttr = id ? ` id="${id}"` : '';
+  return pic
+    ? `<img${idAttr} class="${cls}" src="${esc(pic)}" alt="">`
+    : `<span${idAttr} class="${cls} avatar-letter" aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase())}</span>`;
+}
+
 // Artist names that open the artist's page.
 const artistId = (a) => a?.id || (a?.uri || '').split(':').pop();
 const artistLinks = (list) => (list || []).map((a) => artistId(a)
@@ -177,6 +187,8 @@ async function startApp() {
   try {
     const me = await api('/me');
     $('userName').textContent = me.display_name || me.id;
+    state.me = me;
+    $('userAvatar').outerHTML = avatarHtml(me, 'userAvatar');
     if (me.product && me.product !== 'premium') toast('This account is not Premium, so in-app playback is unavailable.');
   } catch (e) { toast(e.message); }
   loadSidebar();
@@ -473,8 +485,8 @@ async function renderSettings(el, view) {
     <h1 style="margin:8px 0 18px">Settings</h1>
 
     <div class="set-group"><h3>Account</h3>
-      <div class="set-row"><div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
-        <div class="hint">${esc(me?.email || '')}</div></div>
+      <div class="set-row"><div class="acct">${avatarHtml(me, '', 'avatar big')}<div><div class="lbl">${esc(me?.display_name || me?.id || 'Signed in')}</div>
+        <div class="hint">${esc(me?.email || '')}</div></div></div>
         ${pill(me?.product === 'premium', 'Premium', esc(me?.product || 'unknown'))}</div>
       <div class="set-row"><div><div class="lbl">Sign out</div><div class="hint">Removes the saved login from this PC.</div></div>
         <button class="btn ghost danger" id="setLogout">Sign out</button></div>
@@ -803,7 +815,10 @@ async function onPlayerState(s) {
   $('playBtn').innerHTML = s.paused ? '&#9654;' : '&#10074;&#10074;';
   $('npTitle').textContent = t?.name || 'Nothing playing';
   $('npArtist').innerHTML = artistLinks(t?.artists);
-  const art = img(t?.album?.images, 64);
+  // A 300 px cover keeps the bar sharp on high-DPI screens; full screen uses the largest one.
+  const art = img(t?.album?.images, 300);
+  const full = img(t?.album?.images, 640);
+  if (full) $('npArt').dataset.full = full; else delete $('npArt').dataset.full;
   if (art && $('npArt').getAttribute('src') !== art) {
     $('npArt').src = art;
     for (const id of ['npArt', 'npTitle', 'npArtist']) { const n = $(id); n.classList.remove('swap'); void n.offsetWidth; n.classList.add('swap'); }
