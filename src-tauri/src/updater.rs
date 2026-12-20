@@ -1,6 +1,6 @@
 //! Self-updater: checks this repo's GitHub Releases for a newer build,
 //! downloads the installer, verifies its SHA-256 against the release's
-//! checksums.txt, runs it in passive mode and restarts Spyclean.
+//! checksums.txt, runs it silently (no installer window) and restarts Spyclean.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -172,7 +172,7 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs the NSIS installer in passive mode (progress only, no questions),
+/// Runs the NSIS installer silently (`/S`: no window, no questions),
 /// waits for it, then starts the updated Spyclean.
 #[cfg(windows)]
 fn launch_installer(installer: &std::path::Path) -> Result<(), String> {
@@ -180,7 +180,7 @@ fn launch_installer(installer: &std::path::Path) -> Result<(), String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let script = format!(
-        "Start-Process -FilePath '{}' -ArgumentList '/P' -Wait; Start-Process -FilePath '{}'",
+        "Start-Process -FilePath '{}' -ArgumentList '/S' -Wait; Start-Process -FilePath '{}'",
         installer.display().to_string().replace('\'', "''"),
         exe.display().to_string().replace('\'', "''"),
     );

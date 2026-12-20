@@ -661,7 +661,7 @@ async function installUpdate() {
   $('updateText').textContent = 'Downloading update…';
   try {
     await window.spyclean.installUpdate(); // Spyclean closes and reopens when this succeeds
-    $('updateText').textContent = 'Installing… Spyclean will reopen in a moment.';
+    $('updateText').textContent = 'Installing in the background… Spyclean will close and reopen in a few seconds.';
   } catch (e) {
     toast(e.message);
     $('updateText').textContent = 'The update didn\'t install.';
