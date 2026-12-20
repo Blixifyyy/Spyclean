@@ -35,9 +35,23 @@ function toast(msg) {
 }
 
 // ---------------- Web API ----------------
+// Spotify lowers the most results some endpoints return per request for
+// developer-mode apps, and answers "Invalid limit" above it. Learned maximums
+// are kept per endpoint so later requests (and paging) ask for an allowed amount.
+const limitCaps = new Map();
+const LIMIT_STEPS = [20, 10, 5, 1];
+const endpointKey = (url) => url.pathname.replace(/\/[0-9A-Za-z]{22}(?=\/|$)/g, '/:id');
+function withCap(url) {
+  const cap = limitCaps.get(endpointKey(url));
+  const limit = Number(url.searchParams.get('limit'));
+  if (cap && limit > cap) url.searchParams.set('limit', String(cap));
+  return url;
+}
+
 async function api(path, opts = {}) {
   const token = await window.spyclean.getToken();
-  const res = await fetch(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`, {
+  const url = withCap(new URL(path.startsWith('https://') ? path : `https://api.spotify.com/v1${path}`));
+  const res = await fetch(url.toString(), {
     ...opts,
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
@@ -48,6 +62,12 @@ async function api(path, opts = {}) {
   }
   const text = await res.text();
   const body = text ? (() => { try { return JSON.parse(text); } catch { return text; } })() : null;
+  const limit = Number(url.searchParams.get('limit'));
+  if (res.status === 400 && limit > 1 && /invalid limit/i.test(body?.error?.message || '')) {
+    const lower = LIMIT_STEPS.find((n) => n < limit);
+    limitCaps.set(endpointKey(url), lower);
+    return api(url.toString(), opts);
+  }
   if (!res.ok) {
     const err = new Error((body && body.error && body.error.message) || `Request failed (${res.status})`);
     err.status = res.status;
@@ -417,7 +437,18 @@ async function renderArtist(el, view) {
   const name = ar.name || 'Artist';
   const byThisArtist = (item) => (item?.artists || []).some((a) => a.id === view.id);
   // Search can stand in when Spotify restricts the artist endpoints for developer-mode apps.
-  const searchFor = (type, limit) => api(`/search?${new URLSearchParams({ q: `artist:"${name}"`, type, limit: String(limit) })}`);
+  // Search 10 at a time (the most some accounts are allowed per request) and page with offset.
+  const searchFor = async (type, total) => {
+    const key = `${type}s`;
+    const items = [];
+    for (let offset = 0; offset < total; offset += 10) {
+      const r = await api(`/search?${new URLSearchParams({ q: `artist:"${name}"`, type, limit: '10', offset: String(offset) })}`);
+      const page = r?.[key]?.items || [];
+      items.push(...page.filter(Boolean));
+      if (page.length < 10 || !r?.[key]?.next) break;
+    }
+    return { [key]: { items } };
+  };
 
   const [top, albums] = await Promise.all([
     (async () => {
@@ -430,7 +461,7 @@ async function renderArtist(el, view) {
     })().catch((e) => ({ error: e.message })),
     (async () => {
       try {
-        const items = await pages(`/artists/${view.id}/albums?include_groups=album,single&limit=50`, 200);
+        const items = await pages(`/artists/${view.id}/albums?include_groups=album,single&limit=10`, 200);
         if (items.length) return items;
       } catch {}
       const r = await searchFor('album', 50);
