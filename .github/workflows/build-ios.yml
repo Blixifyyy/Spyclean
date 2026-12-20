@@ -32,6 +32,23 @@ jobs:
       - name: Generate Xcode project
         run: npm run tauri -- ios init --ci
 
+      # Register spyclean:// so Spotify sign-in can return to the app. (The deep-link
+      # plugin also does this, but only when its build script runs, which the build
+      # cache can skip.)
+      - name: Register spyclean:// link
+        run: |
+          PLIST=$(find src-tauri/gen/apple -name Info.plist -path "*_iOS/*" | head -n 1)
+          echo "Updating $PLIST"
+          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy \
+            -c "Add :CFBundleURLTypes array" \
+            -c "Add :CFBundleURLTypes:0 dict" \
+            -c "Add :CFBundleURLTypes:0:CFBundleURLName string app.spyclean.player.spyclean" \
+            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" \
+            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string spyclean" \
+            "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST"
+
       # Build without a signing identity. AltStore / Sideloadly sign the .ipa with
       # your own Apple ID when you install it.
       - name: Turn off code signing
@@ -63,6 +80,11 @@ jobs:
             ls -la "$APP"; exit 1
           fi
           echo "Program $EXE: $(du -h "$APP/$EXE" | cut -f1)"
+          SCHEME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$APP/Info.plist" 2>/dev/null || true)
+          if [ "$SCHEME" != "spyclean" ]; then
+            echo "::error::The app doesn't register spyclean://, so Spotify sign-in couldn't return to it."; exit 1
+          fi
+          echo "URL scheme: $SCHEME://"
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p Payload && cp -R "$APP" Payload/
