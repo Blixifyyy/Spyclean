@@ -445,6 +445,7 @@ pub fn run() {
             set_fullscreen,
             spotify_bg::spotify_bg_start,
             spotify_bg::spotify_bg_show,
+            spotify_bg::spotify_bg_set_close_on_exit,
             spotify_bg::computer_name,
             set_window_theme,
             local::local_library,

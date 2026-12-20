@@ -88,7 +88,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', spotifyBg: false, spotifyQuality: '' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', spotifyBg: false, spotifyQuality: '', closeSpotifyOnExit: true }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -535,6 +535,9 @@ async function renderSettings(el, view) {
         <label class="switch"><input type="checkbox" id="setSpotifyBg" ${prefs.spotifyBg ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Show the Spotify window</div><div class="hint">Brings Spotify's window back, for example to change its settings.</div></div>
         <button class="btn ghost" id="setShowSpotify">Show Spotify</button></div>
+      <div class="set-row"><div><div class="lbl">Close Spotify when Spyclean closes</div>
+        <div class="hint">In remote mode, quitting Spyclean also quits the Spotify app on this PC, so it doesn't keep running (or playing) on its own.</div></div>
+        <label class="switch"><input type="checkbox" id="setCloseSpotify" ${prefs.closeSpotifyOnExit ? 'checked' : ''}><span></span></label></div>
       <div class="set-row"><div><div class="lbl">Quality badge</div>
         <div class="hint">Spotify doesn't tell other apps which quality it's streaming, so choose what you set in the Spotify app (Settings → Audio quality). Spyclean shows it next to the song while music plays through this PC's Spotify app.</div></div>
         <select id="setQuality" class="device-select">
@@ -597,6 +600,7 @@ async function renderSettings(el, view) {
       else window.spyclean.spotifyBgShow?.().catch(() => {});
     };
     $('setShowSpotify').onclick = () => window.spyclean.spotifyBgShow?.().catch((err) => toast(err.message));
+    $('setCloseSpotify').onchange = (e) => { prefs.closeSpotifyOnExit = e.target.checked; savePrefs(); syncCloseOnExit(); };
     $('setQuality').onchange = (e) => { prefs.spotifyQuality = e.target.value; savePrefs(); updateQualityBadge(); };
   }
   $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
@@ -756,6 +760,11 @@ function updateQualityBadge(localText) {
   b.classList.toggle('lossless', lossless);
 }
 
+// Tells the Rust side whether to quit Spotify when Spyclean exits.
+function syncCloseOnExit() {
+  window.spyclean.spotifySetCloseOnExit?.(!!(state.remote && prefs.closeSpotifyOnExit)).catch(() => {});
+}
+
 // ---------------- Spotify app in the background (Windows) ----------------
 async function startSpotifyBackground(announce) {
   try {
@@ -782,6 +791,7 @@ async function startSpotifyBackground(announce) {
 async function startRemote(reason) {
   if (state.remote) return;
   state.remote = true;
+  syncCloseOnExit();
   state.player = null;
   if (reason) toast(reason);
   $('deviceSelect').classList.remove('hidden');

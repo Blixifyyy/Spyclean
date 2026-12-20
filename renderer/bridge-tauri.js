@@ -21,6 +21,7 @@
     micaSupported: () => call('mica_supported'),
     spotifyBgStart: () => call('spotify_bg_start'),
     spotifyBgShow: () => call('spotify_bg_show'),
+    spotifySetCloseOnExit: (on) => call('spotify_bg_set_close_on_exit', { on }),
     computerName: () => call('computer_name'),
     setFullscreen: (on) => call('set_fullscreen', { on }),
     setWindowTheme: (theme) => call('set_window_theme', { theme }),

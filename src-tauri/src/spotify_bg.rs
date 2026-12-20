@@ -6,6 +6,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static HIDDEN_BY_US: AtomicBool = AtomicBool::new(false);
+/// Set by the interface: close Spotify when Spyclean exits (remote mode + setting on).
+static CLOSE_ON_EXIT: AtomicBool = AtomicBool::new(false);
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,7 +30,7 @@ mod win {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, BOOL, HWND, LPARAM},
         System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION},
-        UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, ShowWindow, SW_HIDE, SW_SHOWMINNOACTIVE},
+        UI::WindowsAndMessaging::{EnumWindows, GetWindowTextLengthW, GetWindowThreadProcessId, PostMessageW, ShowWindow, SW_HIDE, SW_SHOWMINNOACTIVE, WM_CLOSE},
     };
 
     fn is_spotify_process(pid: u32) -> bool {
@@ -61,6 +63,31 @@ mod win {
         let mut list: Vec<usize> = Vec::new();
         unsafe { EnumWindows(Some(collect), &mut list as *mut Vec<usize> as LPARAM) };
         list
+    }
+
+    /// Asks Spotify to quit like its close button would, then makes sure it's gone
+    /// (Spotify can be set to minimize instead of quitting when closed).
+    pub fn close_spotify() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let wins = spotify_windows();
+        if wins.is_empty() {
+            return;
+        }
+        for &w in &wins {
+            unsafe { PostMessageW(w as HWND, WM_CLOSE, 0, 0) };
+        }
+        for _ in 0..12 {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            if spotify_windows().is_empty() {
+                break;
+            }
+        }
+        // Ends any Spotify process still running in the background (no-op if it already quit).
+        let _ = std::process::Command::new("taskkill")
+            .args(["/IM", "Spotify.exe", "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
     }
 
     pub fn set_visible(visible: bool) -> usize {
@@ -122,9 +149,20 @@ pub fn spotify_bg_show() -> Result<(), String> {
     Ok(())
 }
 
-/// Called when Spyclean exits: never leave Spotify invisible.
+/// The interface turns this on in remote mode when "Close Spotify when Spyclean
+/// closes" is enabled.
+#[tauri::command]
+pub fn spotify_bg_set_close_on_exit(on: bool) {
+    CLOSE_ON_EXIT.store(on, Ordering::SeqCst);
+}
+
+/// Called when Spyclean exits: close Spotify if asked to; otherwise never leave it invisible.
 pub fn restore_on_exit() {
-    if HIDDEN_BY_US.swap(false, Ordering::SeqCst) {
+    let hidden = HIDDEN_BY_US.swap(false, Ordering::SeqCst);
+    if CLOSE_ON_EXIT.load(Ordering::SeqCst) {
+        #[cfg(windows)]
+        win::close_spotify();
+    } else if hidden {
         #[cfg(windows)]
         win::set_visible(true);
     }
