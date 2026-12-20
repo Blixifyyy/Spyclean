@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter};
 use tokio::io::AsyncWriteExt;
 
-const LATEST_RELEASE: &str = "https://api.github.com/repos/Blixifyyy/tonearm/releases/latest";
+const LATEST_RELEASE: &str = "https://api.github.com/repos/Blixifyyy/Spyclean/releases/latest";
 const USER_AGENT: &str = "Spyclean-Updater";
 
 /// Build number baked in by CI (GitHub run number); 0 for local builds.

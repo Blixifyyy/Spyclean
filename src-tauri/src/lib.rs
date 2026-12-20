@@ -340,11 +340,12 @@ fn open_sound_settings(app: AppHandle) -> Result<(), String> {
 /// so page content can't use this to open arbitrary programs or URLs.
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    const ALLOWED: [&str; 4] = [
+    const ALLOWED: [&str; 5] = [
         "https://equalizerapo.com/",
         "https://sourceforge.net/projects/equalizerapo",
         "https://developer.spotify.com/",
-        "https://github.com/Blixifyyy/tonearm/",
+        "https://github.com/Blixifyyy/Spyclean/",
+        "https://github.com/Blixifyyy/tonearm/", // old name; GitHub redirects it
     ];
     if !ALLOWED.iter().any(|prefix| url.starts_with(prefix)) {
         return Err("That link can't be opened from Spyclean".into());

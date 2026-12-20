@@ -10,6 +10,10 @@ const img = (images, size = 300) => {
   return (sorted.find((i) => (i.width || 0) >= size) || sorted[sorted.length - 1]).url;
 };
 const artists = (list) => (list || []).map((a) => a.name).join(', ');
+// Artist names that open the artist's page.
+const artistId = (a) => a?.id || (a?.uri || '').split(':').pop();
+const artistLinks = (list) => (list || []).map((a) => artistId(a)
+  ? `<a class="artist-link" data-artist="${esc(artistId(a))}">${esc(a.name)}</a>` : esc(a.name)).join(', ');
 
 let toastTimer;
 function toast(msg) {
@@ -260,8 +264,8 @@ function trackTable(tracks, { context, showAlbum = true, showArt = true } = {}) 
     return `<tr class="row" data-uri="${esc(t.uri)}" data-index="${i}">
       <td><span class="num">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></td>
       <td><div class="tt">${art ? `<img src="${esc(art)}" loading="lazy" alt="">` : ''}
-        <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${esc(artists(t.artists))}</div></div></div></td>
-      ${showAlbum ? `<td class="muted">${esc(t.album?.name || '')}</td>` : ''}
+        <div style="min-width:0"><div class="name">${esc(t.name)}</div><div class="sub">${artistLinks(t.artists)}</div></div></div></td>
+      ${showAlbum ? `<td class="muted">${t.album?.id ? `<a class="artist-link" data-album="${esc(t.album.id)}">${esc(t.album.name)}</a>` : esc(t.album?.name || '')}</td>` : ''}
       <td>${fmt(t.duration_ms)}</td></tr>`;
   }).join('');
   const key = String(++tableSeq);
@@ -276,7 +280,24 @@ function hero({ kind, title, sub, images, playAction }) {
 }
 
 // Clicks inside the content area
+// Artist and album names (and the player bar's cover) open their pages.
+function openArtistFromClick(e) {
+  const link = e.target.closest('[data-artist], [data-album]');
+  if (!link) return false;
+  e.preventDefault(); e.stopPropagation();
+  if (link.dataset.artist) navigate({ type: 'artist', id: link.dataset.artist });
+  else navigate({ type: 'album', id: link.dataset.album });
+  return true;
+}
+$('npArtist').addEventListener('click', openArtistFromClick);
+$('npArt').addEventListener('click', () => {
+  const t = state.playback?.track_window?.current_track;
+  const id = t?.album?.id || (t?.album?.uri || '').split(':').pop();
+  if (id) navigate({ type: 'album', id });
+});
+
 $('view').addEventListener('click', (e) => {
+  if (openArtistFromClick(e)) return;
   const cp = e.target.closest('[data-card-play]');
   if (cp) {
     e.stopPropagation();
@@ -375,17 +396,56 @@ async function renderAlbum(el, view) {
 }
 
 async function renderArtist(el, view) {
-  const [ar, top, albums] = await Promise.allSettled([
-    api(`/artists/${view.id}`),
-    api(`/artists/${view.id}/top-tracks`),
-    api(`/artists/${view.id}/albums?include_groups=album,single&limit=24`),
+  const ar = await api(`/artists/${view.id}`);
+  if (state.current !== view) return;
+  const name = ar.name || 'Artist';
+  const byThisArtist = (item) => (item?.artists || []).some((a) => a.id === view.id);
+  // Search can stand in when Spotify restricts the artist endpoints for developer-mode apps.
+  const searchFor = (type, limit) => api(`/search?${new URLSearchParams({ q: `artist:"${name}"`, type, limit: String(limit) })}`);
+
+  const [top, albums] = await Promise.all([
+    (async () => {
+      try {
+        const r = await api(`/artists/${view.id}/top-tracks`);
+        if (r?.tracks?.length) return r.tracks;
+      } catch {}
+      const r = await searchFor('track', 50);
+      return (r?.tracks?.items || []).filter(byThisArtist);
+    })().catch((e) => ({ error: e.message })),
+    (async () => {
+      try {
+        const items = await pages(`/artists/${view.id}/albums?include_groups=album,single&limit=50`, 200);
+        if (items.length) return items;
+      } catch {}
+      const r = await searchFor('album', 50);
+      return (r?.albums?.items || []).filter(byThisArtist);
+    })().catch((e) => ({ error: e.message })),
   ]);
   if (state.current !== view) return;
-  if (ar.status !== 'fulfilled') throw ar.reason;
-  const a = ar.value;
-  let html = hero({ kind: 'Artist', title: a.name, sub: a.genres?.slice(0, 3).map(esc).join(', ') || '', images: a.images, playAction: a.uri });
-  if (top.status === 'fulfilled' && top.value.tracks?.length) html += `<h2 class="section">Popular</h2>${trackTable(top.value.tracks.slice(0, 10))}`;
-  if (albums.status === 'fulfilled') html += grid('Discography', albums.value.items);
+
+  const bits = [];
+  if (ar.followers?.total) bits.push(`${ar.followers.total.toLocaleString()} followers`);
+  if (ar.genres?.length) bits.push(ar.genres.slice(0, 3).join(', '));
+  let html = hero({ kind: 'Artist', title: name, sub: esc(bits.join(' · ')), images: ar.images, playAction: ar.uri });
+
+  if (top.error) html += `<h2 class="section">Popular</h2><div class="empty">Couldn't load songs: ${esc(top.error)}</div>`;
+  else if (top.length) {
+    // Most popular first, no duplicate titles.
+    const seen = new Set();
+    const list = [...top].sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0))
+      .filter((t) => { const k = t.name.toLowerCase(); return !seen.has(k) && seen.add(k); });
+    html += `<h2 class="section">Popular</h2>${trackTable(list.slice(0, 10))}`;
+  }
+
+  if (albums.error) html += `<h2 class="section">Discography</h2><div class="empty">Couldn't load albums: ${esc(albums.error)}</div>`;
+  else {
+    const seen = new Set();
+    const unique = albums.filter((a) => { const k = `${a.album_type}:${a.name.toLowerCase()}`; return !seen.has(k) && seen.add(k); })
+      .sort((a, b) => (b.release_date || '').localeCompare(a.release_date || ''));
+    html += grid('Albums', unique.filter((a) => a.album_type === 'album'));
+    html += grid('Singles & EPs', unique.filter((a) => a.album_type !== 'album'));
+    if (!unique.length && !top.length) html += '<div class="empty">Spotify didn\'t return any music for this artist.</div>';
+  }
   el.innerHTML = html;
 }
 
@@ -728,7 +788,7 @@ async function onPlayerState(s) {
   const t = s.track_window.current_track;
   $('playBtn').innerHTML = s.paused ? '&#9654;' : '&#10074;&#10074;';
   $('npTitle').textContent = t?.name || 'Nothing playing';
-  $('npArtist').textContent = artists(t?.artists);
+  $('npArtist').innerHTML = artistLinks(t?.artists);
   const art = img(t?.album?.images, 64);
   if (art && $('npArt').getAttribute('src') !== art) {
     $('npArt').src = art;

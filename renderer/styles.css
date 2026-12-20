@@ -288,3 +288,8 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.25); }
 .nav-item.active .nav-icon { color: var(--accent); }
 .nav-item[data-nav="liked"].active .nav-icon { fill: var(--accent); }
 .nav-item:hover .nav-icon { transform: scale(1.08); }
+
+/* artist links */
+.artist-link { color: inherit; cursor: pointer; text-decoration: none; }
+.artist-link:hover { color: var(--text); text-decoration: underline; }
+.np-art { cursor: pointer; }
