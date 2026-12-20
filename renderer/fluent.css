@@ -226,3 +226,7 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 .view.enter > * { animation-duration: .25s; }
 .view.enter .card { animation: fadeUp .25s var(--ease) both; animation-delay: calc(var(--i, 0) * 15ms); }
 .view.enter tr.row { animation-duration: .2s; animation-delay: calc(var(--i, 0) * 10ms); }
+
+/* app icon on the sign-in screen */
+.setup-card h1 { display: flex; align-items: center; gap: 12px; }
+.app-icon { width: 44px; height: 44px; }
