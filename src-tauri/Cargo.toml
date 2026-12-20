@@ -1,6 +1,6 @@
 [package]
 name = "spyclean"
-version = "1.6.2"
+version = "1.7.0"
 description = "A lightweight desktop player for your Spotify account"
 edition = "2021"
 
@@ -32,6 +32,7 @@ keyring = { version = "3", features = ["windows-native", "apple-native", "linux-
 # Windows only: find Equalizer APO's config folder in the registry.
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading"] }
 
 [profile.release]
 codegen-units = 1

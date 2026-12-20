@@ -83,7 +83,7 @@ html.theme-light:not(.mica) .main { background: #f9f9f9; }
 .nav-item:hover .nav-icon { transform: none; }
 .side-head { padding: 18px 16px 6px; font-size: 12px; text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 600; }
 .playlists { padding: 0 4px 8px 6px; }
-.pl-item { height: 32px; padding: 0 12px 0 44px; border-radius: var(--r-control); color: var(--text); font-size: 14px; line-height: 32px; }
+.pl-item { height: 36px; padding: 0 10px; border-radius: var(--r-control); color: var(--text); font-size: 14px; line-height: 32px; }
 .pl-item:hover { background: var(--panel-2); transform: none; }
 .theme-light .pl-item { opacity: 1; }
 .side-foot { border-top: 0; padding: 10px 18px 12px; }
@@ -149,8 +149,6 @@ input[type=range]::-webkit-slider-thumb {
 input[type=range]:hover::-webkit-slider-thumb { background: radial-gradient(circle, var(--accent) 0 6.5px, #454545 7px); }
 .theme-light input[type=range]:hover::-webkit-slider-thumb { background: radial-gradient(circle, var(--accent) 0 6.5px, #fff 7px); }
 input[type=range]:active::-webkit-slider-thumb { transform: none; background: radial-gradient(circle, var(--accent) 0 4px, #454545 4.5px); }
-.eq-band input[type=range] { background: var(--faint); }
-.eq-band input[type=range]::-webkit-slider-thumb { width: 20px; height: 20px; }
 
 /* ---------- cards (album / artist tiles) ---------- */
 .grid { gap: 12px; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
@@ -183,7 +181,6 @@ input[type=range]:active::-webkit-slider-thumb { transform: none; background: ra
 }
 .set-row .lbl { font-size: 14px; }
 .set-row .hint { font-size: 12px; color: var(--muted); }
-.eq-bands { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 14px 24px 16px; margin-bottom: 4px; }
 .pill { border-radius: var(--r-control); background: var(--panel-2); }
 .seg { border-radius: var(--r-control); background: var(--control); border: 1px solid var(--control-stroke); }
 .seg button { border-radius: 3px; color: var(--text); }
@@ -310,3 +307,17 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 .fs-volume input { flex: 1; background: linear-gradient(to right, #fff 0 var(--pct, 60%), rgba(255, 255, 255, .25) var(--pct, 60%) 100%); }
 .fs-volume input::-webkit-slider-thumb { background: radial-gradient(circle, #fff 0 5px, #3a3a3a 5.5px); }
 .fs-volume .time { width: 28px; text-align: right; font-size: 12px; }
+
+/* sidebar playlist covers */
+.pl-item { display: flex; align-items: center; gap: 10px; }
+.pl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-thumb { width: 26px; height: 26px; border-radius: 3px; flex: none; object-fit: cover; background: var(--panel-2); }
+.pl-thumb-empty { display: grid; place-items: center; }
+.pl-thumb-empty svg { width: 15px; height: 15px; fill: none; stroke: var(--faint); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* quality badge (like Spotify's) */
+.np-title-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.np-title-row .np-title { min-width: 0; }
+.q-badge { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .02em; line-height: 1; padding: 3px 6px; border-radius: 3px;
+  color: var(--muted); border: 1px solid var(--line-strong); white-space: nowrap; }
+.q-badge.lossless { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }

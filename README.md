@@ -33,7 +33,7 @@ You can also use **Open files**, or drag files or folders onto the window.
 - Plays **MP3, FLAC, WAV, AAC/M4A, OGG and Opus**. WMA and Apple Lossless (ALAC) files are listed
   but can't be played, because Windows' web engine can't decode them.
 - Songs and Albums views with cover art and a filter box, shuffle and repeat, media keys and the
-  Windows media overlay. Equalizer APO settings apply here too.
+  Windows media overlay.
 - The same player bar controls whichever is playing: starting a local song pauses Spotify and
   starting a Spotify song stops the local one.
 

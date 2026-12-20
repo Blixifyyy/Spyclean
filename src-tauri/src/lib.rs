@@ -4,6 +4,7 @@
 
 mod eq;
 mod local;
+mod spotify_bg;
 mod updater;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -326,24 +327,11 @@ fn app_set_open_at_login(app: AppHandle, on: bool) -> Result<bool, String> {
     Ok(al.is_enabled().unwrap_or(on))
 }
 
-/// Opens Windows Settings → Sound, where spatial sound (Windows Sonic /
-/// Dolby Atmos for Headphones) is turned on for the output device.
-#[tauri::command]
-fn open_sound_settings(app: AppHandle) -> Result<(), String> {
-    if cfg!(windows) {
-        app.opener().open_url("ms-settings:sound", None::<&str>).map_err(|e| e.to_string())
-    } else {
-        Err("Spatial sound settings are only available on Windows".into())
-    }
-}
-
 /// Opens a link in the default browser. Only a few known sites are allowed,
 /// so page content can't use this to open arbitrary programs or URLs.
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) -> Result<(), String> {
-    const ALLOWED: [&str; 5] = [
-        "https://equalizerapo.com/",
-        "https://sourceforge.net/projects/equalizerapo",
+    const ALLOWED: [&str; 3] = [
         "https://developer.spotify.com/",
         "https://github.com/Blixifyyy/Spyclean/",
         "https://github.com/Blixifyyy/tonearm/", // old name; GitHub redirects it
@@ -435,6 +423,8 @@ pub fn run() {
         .setup(move |app| {
             // Let the interface read the music folders added in earlier sessions.
             local::restore_scope(app.handle());
+            // The equalizer was removed in 1.7.0: undo what it added to Equalizer APO.
+            eq::remove_leftovers();
             for (code, _) in media_keys {
                 // Another app may already own a media key; that's fine.
                 let _ = app.global_shortcut().register(Shortcut::new(None, code));
@@ -450,12 +440,13 @@ pub fn run() {
             auth_redirect_uri,
             app_info,
             app_set_open_at_login,
-            open_sound_settings,
             open_external,
             mica_supported,
             set_fullscreen,
+            spotify_bg::spotify_bg_start,
+            spotify_bg::spotify_bg_show,
+            spotify_bg::computer_name,
             set_window_theme,
-            eq::eq_status,
             local::local_library,
             local::local_add_folder,
             local::local_remove_folder,
@@ -463,10 +454,14 @@ pub fn run() {
             local::local_open_files,
             local::local_tracks_for_paths,
             local::local_cover,
-            eq::eq_apply,
             updater::update_check,
             updater::update_install,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Spyclean");
+        .build(tauri::generate_context!())
+        .expect("error while running Spyclean")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                spotify_bg::restore_on_exit();
+            }
+        });
 }

@@ -267,6 +267,7 @@
     audio.pause();
     state.source = 'spotify';
     document.body.classList.remove('local-mode');
+    updateQualityBadge('');
     document.querySelectorAll('tr.local-row.playing').forEach((r) => r.classList.remove('playing'));
     onPlayerState(state.playback); // show Spotify's track again
   }
@@ -296,6 +297,7 @@
     $('npArtist').textContent = t.artist || 'Unknown artist';
     $('durTime').textContent = fmt(t.durationMs);
     $('posTime').textContent = '0:00';
+    updateQualityBadge(qualityText(t));
     $('shuffleBtn').classList.toggle('on', L.shuffle);
     $('repeatBtn').classList.toggle('on', L.repeat !== 'off');
     $('repeatBtn').innerHTML = L.repeat === 'track' ? '&#8635;<sup style="font-size:9px">1</sup>' : '&#8635;';
@@ -311,6 +313,15 @@
         title: t.title, artist: t.artist, album: t.album, artwork: url ? [{ src: url, sizes: '512x512' }] : [],
       });
     }
+  }
+
+  // e.g. "FLAC · 24-bit / 96 kHz" or "MP3 · 320 kbps"
+  function qualityText(t) {
+    const ext = (t.ext || '').toUpperCase();
+    const lossless = ['FLAC', 'WAV', 'ALAC', 'AIFF'].includes(ext);
+    if (lossless && t.sampleRate) return `${ext} · ${t.bitDepth ? `${t.bitDepth}-bit / ` : ''}${+(t.sampleRate / 1000).toFixed(1)} kHz`;
+    if (t.bitrateKbps) return `${ext} · ${t.bitrateKbps} kbps`;
+    return ext;
   }
 
   function markPlayingLocal() {

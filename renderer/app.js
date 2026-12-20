@@ -2,7 +2,6 @@
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDb = (g) => `${g > 0 ? '+' : ''}${Number(g).toFixed(Number(g) % 1 ? 1 : 0)}`;
 const fmt = (ms) => { const s = Math.max(0, Math.floor((ms || 0) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 const img = (images, size = 300) => {
   if (!images || !images.length) return '';
@@ -89,7 +88,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', eq: { enabled: false, preset: 'flat', gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] } }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true, accent: '#f2a65a', theme: 'dark', spotifyBg: false, spotifyQuality: '' }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -129,25 +128,6 @@ document.addEventListener('click', (e) => {
   if (a) { e.preventDefault(); openLink(a.href); }
 });
 
-// ---------------- equalizer (Windows, via Equalizer APO) ----------------
-const EQ_BANDS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
-const EQ_PRESETS = {
-  flat: ['Flat', [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]],
-  bass: ['Bass boost', [6, 5, 4, 2, 0, 0, 0, 0, 0, 0]],
-  treble: ['Treble boost', [0, 0, 0, 0, 0, 1, 2, 4, 5, 6]],
-  vocal: ['Vocal', [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1]],
-  rock: ['Rock', [4, 3, 1, -1, -2, -1, 1, 3, 4, 4]],
-  electronic: ['Electronic', [5, 4, 1, 0, -2, 1, 0, 1, 4, 5]],
-  acoustic: ['Acoustic', [3, 3, 2, 1, 1, 1, 2, 3, 2, 1]],
-};
-let eqTimer;
-function applyEq(now = false) {
-  clearTimeout(eqTimer);
-  const run = () => window.spyclean.eqApply?.(prefs.eq.enabled, prefs.eq.gains.map(Number))
-    .then(() => { const s = $('eqState'); if (s) s.textContent = prefs.eq.enabled ? 'On, applied to all Windows audio.' : 'Off.'; })
-    .catch((e) => toast(e.message));
-  if (now) run(); else eqTimer = setTimeout(run, 150);
-}
 
 // ---------------- state ----------------
 const state = {
@@ -201,7 +181,8 @@ $('logoutBtn').onclick = async () => {
 
 async function startApp() {
   $('app').classList.remove('hidden');
-  if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
+  if (prefs.spotifyBg && window.spyclean.spotifyBgStart) { startRemote(null); startSpotifyBackground(false); }
+  else if (prefs.useSpotifyApp) startRemote('Playing through the Spotify app. Turn this off in Settings to play inside Spyclean.');
   else if (await drmStatus()) loadSdk();
   else startRemote('This window can\'t play Spotify audio itself, so Spyclean is controlling your other Spotify devices.');
   try {
@@ -221,7 +202,9 @@ async function loadSidebar() {
   try {
     const lists = await pages('/me/playlists?limit=50', 300);
     $('playlists').innerHTML = lists.filter(Boolean).map((p) =>
-      `<button class="pl-item" data-pl="${esc(p.id)}" title="${esc(p.name)}">${esc(p.name)}</button>`).join('')
+      `<button class="pl-item" data-pl="${esc(p.id)}" title="${esc(p.name)}">${img(p.images, 60)
+        ? `<img class="pl-thumb" src="${esc(img(p.images, 60))}" alt="" loading="lazy">`
+        : '<span class="pl-thumb pl-thumb-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="17" r="2.6"/><path d="M10.6 17V6l8-2v11"/><circle cx="16" cy="15" r="2.6"/></svg></span>'}<span class="pl-name">${esc(p.name)}</span></button>`).join('')
       || '<div class="muted small" style="padding:8px 12px">No playlists yet</div>';
   } catch (e) { toast(`Playlists: ${e.message}`); }
 }
@@ -546,30 +529,17 @@ async function renderSettings(el, view) {
         <div class="hint">${prefs.useSpotifyApp ? 'Set in the Spotify app (lossless available there with Premium).' : 'Playing inside Spyclean uses Spotify\'s standard web quality, which third-party apps can\'t change. Use the switch above for lossless.'}</div></div></div>
     </div>
 
-    <div class="set-group" id="eqGroup"><h3>Equalizer</h3>
-      <div class="set-row"><div><div class="lbl">Equalizer</div>
-        <div class="hint" id="eqState">Uses Equalizer APO, a free system-wide equalizer, so it shapes everything Windows plays, the Spotify app included.</div></div>
-        <label class="switch"><input type="checkbox" id="eqOn" ${prefs.eq.enabled ? 'checked' : ''}><span></span></label></div>
-      <div class="set-row hidden" id="eqMissing"><div><div class="lbl">Equalizer APO isn't installed</div>
-        <div class="hint">Install it (free), choose your speakers or headphones in its Configurator, restart your PC, then reopen Spyclean.</div></div>
-        <a class="btn ghost" href="https://sourceforge.net/projects/equalizerapo/" target="_blank">Get Equalizer APO</a></div>
-      <div class="set-row"><div><div class="lbl">Preset</div></div>
-        <select id="eqPreset" class="device-select eq-preset">
-          ${Object.entries(EQ_PRESETS).map(([id, [name]]) => `<option value="${id}" ${prefs.eq.preset === id ? 'selected' : ''}>${name}</option>`).join('')}
-          <option value="custom" ${prefs.eq.preset === 'custom' ? 'selected' : ''}>Custom</option>
+    <div class="set-group" id="bgGroup"><h3>Spotify app</h3>
+      <div class="set-row"><div><div class="lbl">Run Spotify in the background</div>
+        <div class="hint">Spyclean starts the Spotify app if needed, hides its window and plays through it, so only Spyclean is on screen. Spotify plays at the quality set in its own Settings → Audio quality (Lossless with Premium). Its window comes back when you close Spyclean.</div></div>
+        <label class="switch"><input type="checkbox" id="setSpotifyBg" ${prefs.spotifyBg ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Show the Spotify window</div><div class="hint">Brings Spotify's window back, for example to change its settings.</div></div>
+        <button class="btn ghost" id="setShowSpotify">Show Spotify</button></div>
+      <div class="set-row"><div><div class="lbl">Quality badge</div>
+        <div class="hint">Spotify doesn't tell other apps which quality it's streaming, so choose what you set in the Spotify app (Settings → Audio quality). Spyclean shows it next to the song while music plays through this PC's Spotify app.</div></div>
+        <select id="setQuality" class="device-select">
+          ${[['', "Don't show"], ['lossless', 'Lossless'], ['veryhigh', 'Very high'], ['high', 'High'], ['normal', 'Normal'], ['auto', 'Automatic']].map(([v, n]) => `<option value="${v}" ${prefs.spotifyQuality === v ? 'selected' : ''}>${n}</option>`).join('')}
         </select></div>
-      <div class="eq-bands" id="eqBands">
-        ${EQ_BANDS.map((hz, i) => `<div class="eq-band">
-          <span class="eq-val" id="eqVal${i}">${fmtDb(prefs.eq.gains[i])}</span>
-          <input type="range" min="-12" max="12" step="0.5" value="${prefs.eq.gains[i]}" data-band="${i}" aria-label="${hz} hertz">
-          <span class="eq-hz">${hz}</span></div>`).join('')}
-      </div>
-    </div>
-
-    <div class="set-group" id="spatialGroup"><h3>Spatial sound</h3>
-      <div class="set-row"><div><div class="lbl">Dolby Atmos for Headphones / Windows Sonic</div>
-        <div class="hint">Spotify streams in stereo, so there's no true Atmos to play. Windows can add a virtual surround effect to everything you hear, Spotify included. Turn it on under your output device → Spatial sound. Dolby Atmos for Headphones needs the Dolby Access app from the Microsoft Store.</div></div>
-        <button class="btn ghost" id="setSpatial">Open sound settings</button></div>
     </div>
 
     <div class="set-group"><h3>Playback check</h3>
@@ -618,35 +588,17 @@ async function renderSettings(el, view) {
     prefs.theme = b.dataset.theme; savePrefs(); applyAppearance();
     document.querySelectorAll('#setTheme button').forEach((x) => x.classList.toggle('on', x === b));
   };
-  // Equalizer (Windows + Equalizer APO only).
-  if (info.platform && info.platform !== 'windows') $('eqGroup')?.remove();
+  // Spotify app in the background (Windows only).
+  if (info.platform && info.platform !== 'windows') $('bgGroup')?.remove();
   else {
-    const eqBox = $('eqGroup');
-    const setDisabled = () => eqBox.classList.toggle('eq-off', !prefs.eq.enabled);
-    setDisabled();
-    window.spyclean.eqStatus?.().then((st) => {
-      if (!st.installed) { $('eqMissing').classList.remove('hidden'); eqBox.classList.add('eq-missing'); }
-      else if (prefs.eq.enabled) $('eqState').textContent = 'On, applied to all Windows audio.';
-    }).catch(() => {});
-    $('eqOn').onchange = (e) => { prefs.eq.enabled = e.target.checked; savePrefs(); setDisabled(); applyEq(true); };
-    $('eqPreset').onchange = (e) => {
-      const p = EQ_PRESETS[e.target.value]; if (!p) return;
-      prefs.eq.preset = e.target.value; prefs.eq.gains = [...p[1]]; savePrefs();
-      document.querySelectorAll('#eqBands input').forEach((r, i) => { r.value = prefs.eq.gains[i]; $(`eqVal${i}`).textContent = fmtDb(prefs.eq.gains[i]); });
-      if (prefs.eq.enabled) applyEq(true);
+    $('setSpotifyBg').onchange = (e) => {
+      prefs.spotifyBg = e.target.checked; savePrefs();
+      if (prefs.spotifyBg) startSpotifyBackground(true);
+      else window.spyclean.spotifyBgShow?.().catch(() => {});
     };
-    $('eqBands').oninput = (e) => {
-      const i = Number(e.target.dataset.band); if (Number.isNaN(i)) return;
-      prefs.eq.gains[i] = Number(e.target.value); prefs.eq.preset = 'custom'; savePrefs();
-      $(`eqVal${i}`).textContent = fmtDb(prefs.eq.gains[i]);
-      $('eqPreset').value = 'custom';
-      if (prefs.eq.enabled) applyEq();
-    };
+    $('setShowSpotify').onclick = () => window.spyclean.spotifyBgShow?.().catch((err) => toast(err.message));
+    $('setQuality').onchange = (e) => { prefs.spotifyQuality = e.target.value; savePrefs(); updateQualityBadge(); };
   }
-
-  // Spatial sound settings only exist on Windows.
-  if (info.platform && info.platform !== 'windows') $('spatialGroup')?.remove();
-  else $('setSpatial').onclick = () => window.spyclean.openSoundSettings?.().catch((err) => toast(err.message));
   $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
   $('setCheckUpdate').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
@@ -776,6 +728,54 @@ async function startPlayback(body) {
   }
 }
 
+// ---------------- quality badge ----------------
+// Spotify's API doesn't report stream quality, so for Spotify the badge shows what
+// the user says they set in the Spotify app, only while this PC's Spotify app plays.
+// Local files show their real format.
+const QUALITY_NAMES = { lossless: 'Lossless', veryhigh: 'Very high', high: 'High', normal: 'Normal', auto: 'Automatic' };
+function updateQualityBadge(localText) {
+  const b = $('npQuality');
+  let text = '', tip = '', lossless = false;
+  if (isLocal()) {
+    text = localText ?? b.dataset.local ?? '';
+    tip = 'Read from the file';
+    lossless = /FLAC|WAV|ALAC|AIFF/.test(text);
+  } else if (state.remote && prefs.spotifyQuality && state.playback) {
+    const here = state.computerName && state.playback.deviceName &&
+      state.playback.deviceName.toLowerCase() === state.computerName.toLowerCase();
+    if (here) {
+      text = QUALITY_NAMES[prefs.spotifyQuality] || '';
+      tip = 'As set in the Spotify app (Settings → Audio quality). Spotify doesn\'t report the live quality to other apps.';
+      lossless = prefs.spotifyQuality === 'lossless';
+    }
+  }
+  if (localText !== undefined) b.dataset.local = localText;
+  b.textContent = text;
+  b.title = tip;
+  b.classList.toggle('hidden', !text);
+  b.classList.toggle('lossless', lossless);
+}
+
+// ---------------- Spotify app in the background (Windows) ----------------
+async function startSpotifyBackground(announce) {
+  try {
+    state.computerName = state.computerName || await window.spyclean.computerName?.();
+    const st = await window.spyclean.spotifyBgStart();
+    if (st.started === 'not-found') return toast('Couldn\'t find the Spotify app. Install it from spotify.com or the Microsoft Store.');
+    if (announce) toast(st.running ? 'Spotify is now running in the background.' : 'Starting Spotify in the background…');
+    // Once this PC's Spotify shows up as a device, make it the one Spyclean plays on.
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const { devices } = await api('/me/player/devices');
+      const mine = devices.find((d) => d.name.toLowerCase() === (state.computerName || '').toLowerCase());
+      if (!mine) continue;
+      if (!devices.some((d) => d.is_active)) await api('/me/player', { method: 'PUT', body: JSON.stringify({ device_ids: [mine.id], play: false }) });
+      loadDevices?.();
+      return;
+    }
+  } catch (e) { toast(e.message); }
+}
+
 // ---------------- remote-control mode ----------------
 // Used when this window can't play protected audio: Spyclean drives another
 // Spotify device (phone, PC app, speaker) through the Web API instead.
@@ -822,6 +822,7 @@ async function pollRemote() {
       repeat_mode: { off: 0, context: 1, track: 2 }[p.repeat_state] ?? 0,
       track_window: { current_track: p.item },
       volume: p.device?.volume_percent,
+      deviceName: p.device?.name || '',
     });
   } catch {}
 }
@@ -862,6 +863,7 @@ async function onPlayerState(s) {
   $('repeatBtn').innerHTML = state.repeat === 'track' ? '&#8635;<sup style="font-size:9px">1</sup>' : '&#8635;';
   document.title = t ? `${t.name} · ${artists(t.artists)}` : 'Spyclean';
   updateMediaSession(t, s);
+  updateQualityBadge();
   if (t && t.uri !== prevUri) { markPlaying(); refreshLiked(t); }
 }
 

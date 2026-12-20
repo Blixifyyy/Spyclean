@@ -31,6 +31,13 @@ pub struct LocalTrack {
     disc_no: u32,
     duration_ms: u64,
     ext: String,
+    /// Read from the file, for the quality badge (0 when unknown; missing in older caches).
+    #[serde(default)]
+    sample_rate: u32,
+    #[serde(default)]
+    bit_depth: u8,
+    #[serde(default)]
+    bitrate_kbps: u32,
     /// False for files the player can't decode (WMA, Apple Lossless).
     supported: bool,
 }
@@ -124,9 +131,16 @@ fn read_track(path: &Path) -> LocalTrack {
         duration_ms: 0,
         supported: !UNSUPPORTED_EXTS.contains(&ext.as_str()),
         ext: ext.clone(),
+        sample_rate: 0,
+        bit_depth: 0,
+        bitrate_kbps: 0,
     };
     let Ok(tagged) = lofty::read_from_path(path) else { return t };
-    t.duration_ms = tagged.properties().duration().as_millis() as u64;
+    let props = tagged.properties();
+    t.duration_ms = props.duration().as_millis() as u64;
+    t.sample_rate = props.sample_rate().unwrap_or(0);
+    t.bit_depth = props.bit_depth().unwrap_or(0);
+    t.bitrate_kbps = props.audio_bitrate().unwrap_or(0);
     if ext == "m4a" && is_alac(path) {
         t.supported = false;
     }
