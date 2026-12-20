@@ -64,16 +64,17 @@
     lib.folders = r.folders || [];
     lib.tracks = r.tracks || [];
     lib.loaded = true;
-    if (lib.folders.length && !lib.tracks.length) scan();
+    // Files may have been added in the Files app since last time: refresh once per launch.
+    scan(true);
   }
 
-  async function scan() {
+  async function scan(quiet = false) {
     if (lib.scanning) return;
     lib.scanning = true;
     rerender();
     try {
       lib.tracks = await bridge.localScan();
-      toast(`Found ${lib.tracks.length} song${lib.tracks.length === 1 ? '' : 's'}.`);
+      if (!quiet) toast(`Found ${lib.tracks.length} song${lib.tracks.length === 1 ? '' : 's'}.`);
     } catch (e) { toast(e.message); }
     lib.scanning = false;
     rerender();
@@ -87,7 +88,7 @@
   function trackRows(list, { showAlbum = true } = {}) {
     if (!list.length) return '<div class="empty">No songs match.</div>';
     const rows = list.map((t, i) => `<tr class="row local-row ${t.supported ? '' : 'unsupported'}" data-li="${i}" data-lpath="${esc(t.path)}"
-        title="${t.supported ? '' : `Spyclean can't play ${esc(t.ext.toUpperCase())} files (Windows' audio engine doesn't support them).`}">
+        title="${t.supported ? '' : `Spyclean can't play ${esc(t.ext.toUpperCase())} files (this device can't decode them).`}">
       <td><span class="num">${i + 1}</span><span class="eq"><i></i><i></i><i></i></span></td>
       <td><div class="tt"><div style="min-width:0"><div class="name">${esc(t.title)}</div>
         <div class="sub">${esc(t.artist || 'Unknown artist')}${t.supported ? '' : ` · <span class="lm-badge">${esc(t.ext.toUpperCase())} not supported</span>`}</div></div></div></td>
@@ -134,16 +135,14 @@
     const folders = lib.folders.map((f) => `<span class="lm-folder" title="${esc(f)}">${esc(f.split(/[\\/]/).filter(Boolean).pop() || f)}
         <button class="lm-remove" data-remove="${esc(f)}" title="Remove this folder from Spyclean (files stay on your PC)">&times;</button></span>`).join('');
     el.innerHTML = `
-      <h1 style="margin:8px 0 4px">Local music</h1>
-      <p class="muted" style="margin:0 0 16px">${lib.scanning ? 'Scanning your folders…' : `${lib.tracks.length} song${lib.tracks.length === 1 ? '' : 's'} on this PC`}</p>
+      <h1 style="margin:8px 0 4px">Library</h1>
+      <p class="muted" style="margin:0 0 16px">${lib.scanning && !lib.tracks.length ? 'Looking for music…' : `${lib.tracks.length} song${lib.tracks.length === 1 ? '' : 's'}`}</p>
       <div class="lm-actions">
-        <button class="btn primary" id="lmAdd">Add folder</button>
-        <button class="btn" id="lmOpen">Open files</button>
-        <button class="btn" id="lmRescan" ${lib.folders.length && !lib.scanning ? '' : 'disabled'}>Rescan</button>
+        <button class="btn primary" id="lmAdd">Import music</button>
+        <button class="btn" id="lmRescan" ${lib.scanning ? 'disabled' : ''}>Refresh</button>
       </div>
-      ${lib.folders.length ? `<div class="lm-folders">${folders}</div>` : ''}
-      ${!lib.folders.length ? `<div class="lm-empty"><div class="lm-empty-icon">${NOTE_ICON}</div>
-        <div><b>Add the folders where your music is</b><div class="muted">MP3, FLAC, WAV, AAC/M4A, OGG and Opus files play right here. You can also drag files or folders onto this window.</div></div></div>` : `
+      ${!lib.tracks.length ? `<div class="lm-empty"><div class="lm-empty-icon">${NOTE_ICON}</div>
+        <div><b>Add some music</b><div class="muted">Tap <b>Import music</b> to copy songs from iCloud Drive or other apps, or put audio files in the Files app under <b>On My iPhone › Spyclean</b>, then tap Refresh. MP3, FLAC, WAV, AAC/M4A and Apple Lossless play here.</div></div></div>` : `
       <div class="lm-toolbar">
         <div class="seg" id="lmTabs"><button data-tab="songs" class="${tab === 'songs' ? 'on' : ''}">Songs</button><button data-tab="albums" class="${tab === 'albums' ? 'on' : ''}">Albums</button></div>
         <input id="lmFilter" class="search" placeholder="Filter your music" value="${esc(filter)}" spellcheck="false">
@@ -178,15 +177,8 @@
     const t = e.target;
     if (t.closest('#lmAdd')) {
       try {
-        const added = await bridge.localAddFolder();
-        if (added) { lib.folders = (await bridge.localLibrary()).folders; await scan(); }
-      } catch (err) { toast(err.message); }
-      return;
-    }
-    if (t.closest('#lmOpen')) {
-      try {
-        const tracks = await bridge.localOpenFiles();
-        if (tracks.length) playList(tracks, 0);
+        const added = await bridge.localImport();
+        if (added) { toast(`Imported ${added} file${added === 1 ? '' : 's'}.`); await scan(true); }
       } catch (err) { toast(err.message); }
       return;
     }

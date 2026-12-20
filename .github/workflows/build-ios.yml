@@ -32,22 +32,22 @@ jobs:
       - name: Generate Xcode project
         run: npm run tauri -- ios init --ci
 
-      # Register spyclean:// so Spotify sign-in can return to the app. (The deep-link
-      # plugin also does this, but only when its build script runs, which the build
-      # cache can skip.)
-      - name: Register spyclean:// link
+      # Music app settings: show Spyclean's folder in the Files app and in Finder/iTunes
+      # file sharing, and keep playing in the background and on the lock screen.
+      - name: Set iOS app capabilities
         run: |
           PLIST=$(find src-tauri/gen/apple -name Info.plist -path "*_iOS/*" | head -n 1)
           echo "Updating $PLIST"
-          /usr/libexec/PlistBuddy -c "Delete :CFBundleURLTypes" "$PLIST" 2>/dev/null || true
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace UIBackgroundModes CFBundleURLTypes; do
+            /usr/libexec/PlistBuddy -c "Delete :$key" "$PLIST" 2>/dev/null || true
+          done
           /usr/libexec/PlistBuddy \
-            -c "Add :CFBundleURLTypes array" \
-            -c "Add :CFBundleURLTypes:0 dict" \
-            -c "Add :CFBundleURLTypes:0:CFBundleURLName string app.spyclean.player.spyclean" \
-            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" \
-            -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string spyclean" \
+            -c "Add :UIFileSharingEnabled bool true" \
+            -c "Add :LSSupportsOpeningDocumentsInPlace bool true" \
+            -c "Add :UIBackgroundModes array" \
+            -c "Add :UIBackgroundModes:0 string audio" \
             "$PLIST"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print" "$PLIST" | grep -E "UIFileSharing|LSSupportsOpening|UIBackgroundModes|audio"
 
       # Build without a signing identity. AltStore / Sideloadly sign the .ipa with
       # your own Apple ID when you install it.
@@ -80,11 +80,15 @@ jobs:
             ls -la "$APP"; exit 1
           fi
           echo "Program $EXE: $(du -h "$APP/$EXE" | cut -f1)"
-          SCHEME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$APP/Info.plist" 2>/dev/null || true)
-          if [ "$SCHEME" != "spyclean" ]; then
-            echo "::error::The app doesn't register spyclean://, so Spotify sign-in couldn't return to it."; exit 1
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            if [ "$(/usr/libexec/PlistBuddy -c "Print :$key" "$APP/Info.plist" 2>/dev/null)" != "true" ]; then
+              echo "::error::$key is missing, so music couldn't be added through the Files app"; exit 1
+            fi
+          done
+          if [ "$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes:0" "$APP/Info.plist" 2>/dev/null)" != "audio" ]; then
+            echo "::error::Background audio is missing, so music would stop when the screen locks"; exit 1
           fi
-          echo "URL scheme: $SCHEME://"
+          echo "Files app sharing and background audio: on"
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p Payload && cp -R "$APP" Payload/
@@ -105,4 +109,4 @@ jobs:
           gh release create "ios-v${VERSION}-build.${GITHUB_RUN_NUMBER}" Spyclean-*.ipa \
             --prerelease \
             --title "Spyclean ${VERSION} — iPhone (build ${GITHUB_RUN_NUMBER})" \
-            --notes "Unsigned iPhone build from the ios branch (commit ${GITHUB_SHA:0:7}). Install it with AltStore or Sideloadly using your Apple ID. See the README's iPhone section."
+            --notes "Spyclean for iPhone: a player for the music files on your iPhone (no Spotify). Unsigned build from the ios branch (commit ${GITHUB_SHA:0:7}). Install it with AltStore or Sideloadly using your Apple ID, then add music in the Files app (On My iPhone > Spyclean) or with Import music."

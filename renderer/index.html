@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://sdk.scdn.co; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self' https: wss: ipc: http://ipc.localhost; frame-src https:; media-src https: blob: asset: http://asset.localhost;" />
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset: http://asset.localhost; media-src blob: asset: http://asset.localhost; connect-src 'self' ipc: http://ipc.localhost;" />
   <title>Spyclean</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="fluent.css" />
@@ -12,55 +12,22 @@
 <body>
   <div class="titlebar"><span class="brand"><span class="dot"></span>Spyclean</span></div>
 
-  <!-- First-run / sign-in screen -->
-  <section id="setup" class="setup hidden">
-    <div class="setup-card">
-      <h1><img class="app-icon" src="app-icon.png" alt="">Spyclean</h1>
-      <p class="muted">A quiet little player for your Spotify account.</p>
-      <ol class="steps">
-        <li>Go to <a href="https://developer.spotify.com/dashboard" target="_blank">developer.spotify.com/dashboard</a> and create an app.</li>
-        <li>Set the Redirect URI to <code id="redirectUri"></code></li>
-        <li>Tick <b>Web API</b> and <b>Web Playback SDK</b>, save, then copy the Client ID.</li>
-      </ol>
-      <label class="field">
-        <span>Client ID</span>
-        <input id="clientId" spellcheck="false" placeholder="32-character Client ID" />
-      </label>
-      <button id="loginBtn" class="btn primary">Sign in with Spotify</button>
-      <p id="setupMsg" class="msg"></p>
-    </div>
-  </section>
 
   <!-- Main app -->
   <div id="app" class="layout hidden">
     <div id="navScrim" class="nav-scrim"></div>
     <aside class="sidebar">
       <nav class="nav">
-        <button data-nav="home" class="nav-item active"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.2 12 3.5l8.5 6.7V19a1.5 1.5 0 0 1-1.5 1.5h-4.2v-5.8H9.2v5.8H5A1.5 1.5 0 0 1 3.5 19z"/></svg><span>Home</span></button>
-        <button data-nav="search" class="nav-item"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.9 4.9"/></svg><span>Search</span></button>
-        <button data-nav="liked" class="nav-item"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2s-7.6-4.6-9-9.4C2.1 7.6 4.3 4.6 7.5 4.6c1.9 0 3.3 1 4.5 2.6 1.2-1.6 2.6-2.6 4.5-2.6 3.2 0 5.4 3 4.5 6.2-1.4 4.8-9 9.4-9 9.4z"/></svg><span>Liked songs</span></button>
-        <button data-nav="local" class="nav-item"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="10.5" cy="15.5" r="1.8"/><path d="M12.3 15.5V10.5l3.2-.9"/></svg><span>Local music</span></button>
+        <button data-nav="local" class="nav-item active"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><circle cx="10.5" cy="15.5" r="1.8"/><path d="M12.3 15.5V10.5l3.2-.9"/></svg><span>Library</span></button>
         <button data-nav="settings" class="nav-item"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/></svg><span>Settings</span></button>
       </nav>
-      <div class="side-head">Your playlists</div>
-      <div id="playlists" class="playlists"></div>
-      <div class="side-foot">
-        <span class="user"><span id="userAvatar" class="avatar" aria-hidden="true"></span><span id="userName" class="muted small"></span></span>
-        <button id="logoutBtn" class="link small">Sign out</button>
-      </div>
+      <div class="side-foot"><span class="muted small">Spyclean for iPhone</span></div>
     </aside>
 
     <main class="main">
-      <div id="updateBar" class="update-bar hidden">
-        <span class="update-dot"></span>
-        <span id="updateText">An update is available.</span>
-        <button id="updateNow" class="btn small-btn">Update now</button>
-        <button id="updateLater" class="link small">Later</button>
-      </div>
       <header class="topbar">
         <button id="menuBtn" class="icon-btn menu-btn" title="Menu">&#9776;</button>
         <button id="backBtn" class="icon-btn" title="Back" disabled>&#8592;</button>
-        <input id="searchInput" class="search hidden" placeholder="Songs, albums, artists, playlists" spellcheck="false" />
       </header>
       <div id="view" class="view"></div>
     </main>
@@ -72,7 +39,6 @@
           <div class="np-title-row"><div id="npTitle" class="np-title">Nothing playing</div><span id="npQuality" class="q-badge hidden"></span></div>
           <div id="npArtist" class="np-artist muted"></div>
         </div>
-        <button id="likeBtn" class="icon-btn like" title="Save to Liked songs">&#9825;</button>
       </div>
       <div class="controls">
         <div class="buttons">
@@ -89,10 +55,8 @@
         </div>
       </div>
       <div class="extra">
-        <span id="deviceState" class="muted small">Connecting…</span>
-        <select id="deviceSelect" class="device-select hidden" title="Play on"></select>
-        <span class="vol-icon">&#128266;</span>
-        <input id="volume" type="range" min="0" max="100" value="60" />
+        
+        <input id="volume" class="hidden" type="range" min="0" max="100" value="100" />
         <button id="fsBtn" class="icon-btn" title="Full screen (F11)"><svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
     </footer>
@@ -119,7 +83,7 @@
           <button id="fsNext" class="icon-btn" title="Next">&#9197;</button>
           <button id="fsRepeat" class="icon-btn" title="Repeat">&#8635;</button>
         </div>
-        <div class="fs-volume">
+        <div class="fs-volume hidden">
           <svg viewBox="0 0 24 24" class="fs-ico" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>
           <input id="fsVolume" type="range" min="0" max="100" value="60" aria-label="Volume">
           <span id="fsVolText" class="time">60</span>

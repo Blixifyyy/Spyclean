@@ -321,3 +321,20 @@ html.theme-light:not(.mica) .player { background: #f3f3f3; }
 .q-badge { flex: none; font-size: 10px; font-weight: 600; letter-spacing: .02em; line-height: 1; padding: 3px 6px; border-radius: 3px;
   color: var(--muted); border: 1px solid var(--line-strong); white-space: nowrap; }
 .q-badge.lossless { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+
+/* ================= phone layout (must come last: overrides the desktop layout above) ================= */
+@media (max-width: 760px) {
+  .layout { grid-template-columns: 1fr; grid-template-rows: 1fr auto; }
+  .main { grid-column: 1; border: 0; border-radius: 0; background: var(--bg); }
+  html:not(.mica) .main { background: var(--bg); }
+  .sidebar { background: var(--bg); padding-top: calc(env(safe-area-inset-top) + 8px); }
+  .view { padding: 4px 16px 24px; }
+  .topbar { padding: calc(env(safe-area-inset-top) + 6px) 12px 6px; }
+  .player { grid-column: 1; }
+  .lm-toolbar { flex-wrap: wrap; }
+  .lm-toolbar .search { max-width: none; min-width: 0; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .hero h1 { font-size: 30px; line-height: 36px; }
+  .fs-body { padding: calc(env(safe-area-inset-top) + 4vh) 6vw calc(env(safe-area-inset-bottom) + 4vh); }
+  .fs-exit { top: calc(env(safe-area-inset-top) + 10px); }
+}

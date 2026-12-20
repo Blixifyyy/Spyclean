@@ -55,27 +55,21 @@ Install Rust (https://rustup.rs) and Node.js 20+, then in this folder run:
   Credential Manager, media keys, launch at startup.
 - `renderer/`: the interface (HTML/CSS/JS). `bridge-tauri.js` connects it to the Rust commands.
 
-## iPhone version (test, `ios` branch)
-The `ios` branch builds an **unsigned `.ipa`** for iPhone (iOS 15 or later) on every push
-(`.github/workflows/build-ios.yml`) and publishes it as an **"iPhone"** pre-release.
+## iPhone version (`ios` branch)
+The `ios` branch is a separate app: **a player for the music files on your iPhone**, with no
+Spotify. It has the same library (Songs, Albums, album pages, cover art, filter), player, full-screen
+view, accent colours and backgrounds as the desktop app.
 
-**One-time Spotify setup:** in your app at developer.spotify.com/dashboard, open **Settings → Edit**
-and add a second Redirect URI, **`spyclean://callback`**, next to the existing
-`http://127.0.0.1:8898/callback`. Save.
+**Adding music:** in the Files app, put audio files in **On My iPhone › Spyclean**, or tap
+**Import music** in the Library to copy them from iCloud Drive or other apps. On a computer, use
+File Sharing in Finder (Mac) or iTunes (Windows). MP3, FLAC, WAV, AAC/M4A and Apple Lossless play.
+Music keeps playing on the lock screen and in the background.
 
-**Installing (free Apple ID):**
-1. Install **AltStore** (altstore.io) or **Sideloadly** (sideloadly.io) on your computer and follow
-   its setup for your iPhone.
-2. Download `Spyclean-x.x.x.ipa` from the newest iPhone pre-release and open it with AltStore or
-   Sideloadly. It signs the app with your Apple ID and installs it.
-3. On the iPhone, go to **Settings → General → VPN & Device Management** and trust your Apple ID.
-4. Apps signed with a free Apple ID stop opening after **7 days**. AltStore can refresh them
-   automatically; with Sideloadly, install it again.
-
-**How it works on iPhone:** Spyclean controls Spotify. Music plays in the Spotify app on your iPhone
-(or another device you pick at the bottom right), so open Spotify first. Lossless works if you turn
-it on in Spotify → Settings → Audio quality. Launch at startup, media keys and the auto-updater are
-Windows-only.
+**Installing:** GitHub builds an unsigned `.ipa` on every push to `ios`
+(`.github/workflows/build-ios.yml`) and publishes it as an **"iPhone"** pre-release. Install it
+with **AltStore** or **Sideloadly** using your Apple ID, then trust your Apple ID under Settings →
+General → VPN & Device Management. Apps signed with a free Apple ID stop opening after 7 days until
+AltStore refreshes them (or you reinstall with Sideloadly).
 
 ## Notes
 - Spotify limits apps in Development Mode to a handful of allow-listed users (you, as the owner, always work).

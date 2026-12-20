@@ -12,15 +12,7 @@
       {
         "title": "Spyclean",
         "width": 1280,
-        "height": 820,
-        "minWidth": 900,
-        "minHeight": 600,
-        "transparent": true,
-        "windowEffects": {
-          "effects": [
-            "mica"
-          ]
-        }
+        "height": 820
       }
     ],
     "security": {
@@ -49,18 +41,6 @@
     },
     "iOS": {
       "minimumSystemVersion": "15.0"
-    }
-  },
-  "plugins": {
-    "deep-link": {
-      "mobile": [
-        {
-          "scheme": [
-            "spyclean"
-          ],
-          "appLink": false
-        }
-      ]
     }
   }
 }

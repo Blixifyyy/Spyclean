@@ -1,8 +1,9 @@
-//! Local music: folders the user adds, scanned for audio files with their tags.
+//! Music on the iPhone: Spyclean's own Documents folder ("On My iPhone > Spyclean"
+//! in the Files app), scanned for audio files with their tags. Files get there by
+//! copying them in with the Files app or Finder, or with Import.
 //!
-//! Files play in the interface through Tauri's asset protocol. Its scope starts
-//! empty: only folders the user adds, and files they open or drop, are allowed,
-//! so the page can't read anything else on the disk.
+//! Files play in the interface through Tauri's asset protocol, whose scope is only
+//! that folder, so the page can't read anything else.
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lofty::prelude::*;
@@ -15,8 +16,8 @@ use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::DialogExt;
 
 const AUDIO_EXTS: [&str; 10] = ["mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "alac"];
-/// Formats the Windows web engine can't decode.
-const UNSUPPORTED_EXTS: [&str; 2] = ["wma", "alac"];
+/// Formats this device can't decode.
+const UNSUPPORTED_EXTS: [&str; 1] = ["wma"];
 const MAX_DEPTH: usize = 16;
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -78,14 +79,22 @@ fn is_audio(path: &Path) -> bool {
 fn allow_dir(app: &AppHandle, dir: &Path) {
     let _ = app.asset_protocol_scope().allow_directory(dir, true);
 }
-fn allow_file(app: &AppHandle, file: &Path) {
-    let _ = app.asset_protocol_scope().allow_file(file);
+
+/// Where the music lives: the app's Documents folder on iPhone (shown in the
+/// Files app); a "Music" folder in the app's data folder elsewhere (for testing).
+fn music_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    #[cfg(mobile)]
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?;
+    #[cfg(desktop)]
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("Music");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
 }
 
-/// Called at startup: re-allow the folders saved last time.
-pub fn restore_scope(app: &AppHandle) {
-    for f in load(app).folders {
-        allow_dir(app, Path::new(&f));
+/// Called at startup: let the interface read the music folder.
+pub fn init(app: &AppHandle) {
+    if let Ok(dir) = music_dir(app) {
+        allow_dir(app, &dir);
     }
 }
 
@@ -141,7 +150,8 @@ fn read_track(path: &Path) -> LocalTrack {
     t.sample_rate = props.sample_rate().unwrap_or(0);
     t.bit_depth = props.bit_depth().unwrap_or(0);
     t.bitrate_kbps = props.audio_bitrate().unwrap_or(0);
-    if ext == "m4a" && is_alac(path) {
+    // Apple Lossless plays on iPhone (Safari's engine supports it); not in the Windows app.
+    if cfg!(desktop) && ext == "m4a" && is_alac(path) {
         t.supported = false;
     }
     if let Some(tag) = tagged.primary_tag().or_else(|| tagged.first_tag()) {
@@ -184,75 +194,64 @@ fn scan_paths(paths: &[PathBuf]) -> Vec<LocalTrack> {
 #[tauri::command]
 pub fn local_library(app: AppHandle) -> serde_json::Value {
     let lib = load(&app);
-    serde_json::json!({ "folders": lib.folders, "tracks": lib.tracks })
+    let folder = music_dir(&app).map(|d| d.display().to_string()).unwrap_or_default();
+    serde_json::json!({ "folders": [folder], "tracks": lib.tracks })
 }
 
-/// Opens a folder picker; returns the folder added, or null if cancelled.
-#[tauri::command]
-pub async fn local_add_folder(app: AppHandle) -> Result<Option<String>, String> {
-    let picked = app.dialog().file().set_title("Add a music folder").blocking_pick_folder();
-    let Some(folder) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
-    let folder_s = folder.display().to_string();
-    let mut lib = load(&app);
-    if !lib.folders.contains(&folder_s) {
-        lib.folders.push(folder_s.clone());
-        save(&app, &lib)?;
-    }
-    allow_dir(&app, &folder);
-    Ok(Some(folder_s))
-}
-
-#[tauri::command]
-pub fn local_remove_folder(app: AppHandle, folder: String) -> Result<(), String> {
-    let mut lib = load(&app);
-    lib.folders.retain(|f| f != &folder);
-    let prefix = PathBuf::from(&folder);
-    lib.tracks.retain(|t| !Path::new(&t.path).starts_with(&prefix));
-    let _ = app.asset_protocol_scope().forbid_directory(&prefix, true);
-    save(&app, &lib)
-}
-
-/// Rescans every saved folder and caches the result.
+/// Rescans the music folder and caches the result.
 #[tauri::command]
 pub async fn local_scan(app: AppHandle) -> Result<Vec<LocalTrack>, String> {
-    let mut lib = load(&app);
-    let folders: Vec<PathBuf> = lib.folders.iter().map(PathBuf::from).collect();
-    for f in &folders {
-        allow_dir(&app, f);
-    }
-    let tracks = tauri::async_runtime::spawn_blocking(move || scan_paths(&folders))
+    let dir = music_dir(&app)?;
+    allow_dir(&app, &dir);
+    let tracks = tauri::async_runtime::spawn_blocking(move || scan_paths(&[dir]))
         .await
         .map_err(|e| e.to_string())?;
+    let mut lib = load(&app);
     lib.tracks = tracks.clone();
     save(&app, &lib)?;
     Ok(tracks)
 }
 
-/// "Open files…": pick audio files to play now (not added to the library).
+/// "Import": pick audio files from anywhere the Files app can reach (iCloud Drive,
+/// other apps, …) and copy them into the music folder. Returns how many were added.
 #[tauri::command]
-pub async fn local_open_files(app: AppHandle) -> Result<Vec<LocalTrack>, String> {
-    let picked = app
-        .dialog()
+pub async fn local_import(app: AppHandle) -> Result<usize, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.dialog()
         .file()
-        .set_title("Open audio files")
+        .set_title("Import music")
         .add_filter("Audio", &AUDIO_EXTS)
-        .blocking_pick_files()
-        .unwrap_or_default();
-    let paths: Vec<PathBuf> = picked.into_iter().filter_map(|p| p.into_path().ok()).collect();
-    for p in &paths {
-        allow_file(&app, p);
+        .pick_files(move |files| {
+            let _ = tx.send(files.unwrap_or_default());
+        });
+    let picked = tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or_default())
+        .await
+        .map_err(|e| e.to_string())?;
+    let dir = music_dir(&app)?;
+    let mut added = 0;
+    for f in picked {
+        let Ok(src) = f.into_path() else { continue };
+        if !is_audio(&src) {
+            continue;
+        }
+        let dest = unique_name(&dir, &src);
+        if fs::copy(&src, &dest).is_ok() {
+            added += 1;
+        }
     }
-    tauri::async_runtime::spawn_blocking(move || scan_paths(&paths)).await.map_err(|e| e.to_string())
+    Ok(added)
 }
 
-/// Files or folders dropped on the window.
-#[tauri::command]
-pub async fn local_tracks_for_paths(app: AppHandle, paths: Vec<String>) -> Result<Vec<LocalTrack>, String> {
-    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
-    for p in &paths {
-        if p.is_dir() { allow_dir(&app, p) } else { allow_file(&app, p) }
+/// "Song.mp3", then "Song (2).mp3", … so imports never overwrite a file.
+fn unique_name(dir: &Path, src: &Path) -> PathBuf {
+    let name = src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
+    let first = dir.join(&name);
+    if !first.exists() {
+        return first;
     }
-    tauri::async_runtime::spawn_blocking(move || scan_paths(&paths)).await.map_err(|e| e.to_string())
+    let stem = file_stem(src);
+    let ext = src.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap()
 }
 
 /// The file's embedded cover art as a data: URL, if it has one.
@@ -273,6 +272,19 @@ pub async fn local_cover(path: String) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_never_overwrite() {
+        let dir = std::env::temp_dir().join(format!("spyclean-import-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let src = Path::new("/somewhere/Song.mp3");
+        assert_eq!(unique_name(&dir, src), dir.join("Song.mp3"));
+        fs::write(dir.join("Song.mp3"), b"x").unwrap();
+        assert_eq!(unique_name(&dir, src), dir.join("Song (2).mp3"));
+        fs::write(dir.join("Song (2).mp3"), b"x").unwrap();
+        assert_eq!(unique_name(&dir, src), dir.join("Song (3).mp3"));
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn untagged_file_uses_names() {
