@@ -17,5 +17,8 @@
     appInfo: () => call('app_info'),
     setOpenAtLogin: (on) => call('app_set_open_at_login', { on }),
     onMedia: (cb) => listen('media', (e) => cb(e.payload)),
+    checkUpdate: () => call('update_check'),
+    installUpdate: () => call('update_install'),
+    onUpdateProgress: (cb) => listen('update-progress', (e) => cb(e.payload)),
   };
 })();

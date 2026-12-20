@@ -2,6 +2,8 @@
 //! loopback redirect), token refresh, secure token storage, media keys and
 //! launch-at-startup. The interface itself lives in ../renderer.
 
+mod updater;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -306,7 +308,11 @@ fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
         // Shown in Settings next to the version; on this build it's the Tauri runtime.
-        electron: format!("Tauri {}", tauri::VERSION),
+        electron: format!(
+            "build {} · Tauri {}",
+            option_env!("SPYCLEAN_BUILD").unwrap_or("local"),
+            tauri::VERSION
+        ),
         open_at_login: app.autolaunch().is_enabled().unwrap_or(false),
     }
 }
@@ -366,6 +372,8 @@ pub fn run() {
             auth_redirect_uri,
             app_info,
             app_set_open_at_login,
+            updater::update_check,
+            updater::update_install,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Spyclean");

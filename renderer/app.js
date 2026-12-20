@@ -54,7 +54,7 @@ async function pages(path, max = 500) {
 }
 
 // ---------------- preferences ----------------
-const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
+const prefs = Object.assign({ volume: 60, takeOver: true, useSpotifyApp: false, animations: true, autoUpdate: true }, JSON.parse(localStorage.getItem('spyclean.prefs') || localStorage.getItem('tonearm.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('spyclean.prefs', JSON.stringify(prefs));
 $('volume').value = prefs.volume;
 document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -121,6 +121,7 @@ async function startApp() {
   } catch (e) { toast(e.message); }
   loadSidebar();
   navigate({ type: 'home' }, false);
+  if (prefs.autoUpdate) setTimeout(() => checkForUpdate(false), 4000);
 }
 
 // ---------------- sidebar ----------------
@@ -384,6 +385,13 @@ async function renderSettings(el, view) {
         <div class="hint">${state.lastPlaybackError ? esc(state.lastPlaybackError) + ' — if this mentions DRM, EME or a key system, the build needs Widevine signing (see README).' : 'None so far.'}</div></div></div>
     </div>
 
+    <div class="set-group"><h3>Updates</h3>
+      <div class="set-row"><div><div class="lbl">Check for updates automatically</div><div class="hint">Looks for a new version a few seconds after Spyclean opens.</div></div>
+        <label class="switch"><input type="checkbox" id="setAutoUpdate" ${prefs.autoUpdate ? 'checked' : ''}><span></span></label></div>
+      <div class="set-row"><div><div class="lbl">Check now</div><div class="hint" id="setUpdateStatus">${updates.info ? (updates.info.available ? `Version ${esc(updates.info.latest)} is available.` : `You're on the latest version (${esc(updates.info.current)}).`) : 'Not checked yet.'}</div></div>
+        <button class="btn ghost" id="setCheckUpdate">Check for updates</button></div>
+    </div>
+
     <div class="set-group"><h3>App</h3>
       <div class="set-row"><div><div class="lbl">Animations</div><div class="hint">Page transitions, hover effects and the playing-song equalizer. Windows' "reduce motion" setting also turns them off.</div></div>
         <label class="switch"><input type="checkbox" id="setAnim" ${prefs.animations ? 'checked' : ''}><span></span></label></div>
@@ -402,6 +410,13 @@ async function renderSettings(el, view) {
     $('volume').value = prefs.volume; fillVolume(); state.player?.setVolume(prefs.volume / 100);
   };
   $('setTakeOver').onchange = (e) => { prefs.takeOver = e.target.checked; savePrefs(); };
+  $('setAutoUpdate').onchange = (e) => { prefs.autoUpdate = e.target.checked; savePrefs(); };
+  $('setCheckUpdate').onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Checking…';
+    const info = await checkForUpdate(true);
+    e.target.disabled = false; e.target.textContent = 'Check for updates';
+    if (info && $('setUpdateStatus')) $('setUpdateStatus').textContent = info.available ? `Version ${info.latest} is available. Use the bar at the top to install it.` : `You're on the latest version (${info.current}).`;
+  };
   $('setAnim').onchange = (e) => {
     prefs.animations = e.target.checked; savePrefs();
     document.documentElement.classList.toggle('no-anim', !prefs.animations);
@@ -418,6 +433,59 @@ async function renderSettings(el, view) {
     location.reload();
   };
 }
+
+// ---------------- updates ----------------
+const updates = { info: null, installing: false };
+const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+async function checkForUpdate(manual) {
+  if (!window.spyclean.checkUpdate) { if (manual) toast('Updates aren\'t supported in this build.'); return null; }
+  try {
+    const info = await window.spyclean.checkUpdate();
+    updates.info = info;
+    if (info.available) {
+      $('updateText').textContent = `Spyclean ${info.latest.split(' ')[0]} is available${info.size ? ` (${mb(info.size)})` : ''}.`;
+      $('updateNow').textContent = info.portable ? 'Download' : 'Update now';
+      $('updateBar').classList.remove('hidden');
+    } else if (manual) {
+      toast('Spyclean is up to date.');
+    }
+    return info;
+  } catch (e) {
+    if (manual) toast(e.message);
+    return null;
+  }
+}
+
+async function installUpdate() {
+  const info = updates.info;
+  if (!info || updates.installing) return;
+  // The portable .exe can't be replaced by the installer: just open the release page.
+  if (info.portable) { window.open(info.releaseUrl, '_blank'); return; }
+  updates.installing = true;
+  $('updateNow').disabled = true;
+  $('updateLater').classList.add('hidden');
+  $('updateText').textContent = 'Downloading update…';
+  try {
+    await window.spyclean.installUpdate(); // Spyclean closes and reopens when this succeeds
+    $('updateText').textContent = 'Installing… Spyclean will reopen in a moment.';
+  } catch (e) {
+    toast(e.message);
+    $('updateText').textContent = 'The update didn\'t install.';
+    $('updateNow').disabled = false;
+    $('updateNow').textContent = 'Try again';
+    $('updateLater').classList.remove('hidden');
+    updates.installing = false;
+  }
+}
+
+$('updateNow').onclick = installUpdate;
+$('updateLater').onclick = () => $('updateBar').classList.add('hidden');
+window.spyclean.onUpdateProgress?.(({ downloaded, total }) => {
+  if (!updates.installing) return;
+  const pct = total ? Math.round((downloaded / total) * 100) : 0;
+  $('updateText').textContent = `Downloading update… ${pct}% (${mb(downloaded)}${total ? ` of ${mb(total)}` : ''})`;
+});
 
 // ---------------- playback ----------------
 function loadSdk() {
