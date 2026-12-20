@@ -56,6 +56,13 @@ jobs:
           [ -n "$APP" ] || APP=$(find src-tauri/gen/apple/build ~/Library/Developer/Xcode/DerivedData -type d -name "*.app" -path "*iphoneos*" 2>/dev/null | head -n 1)
           if [ -z "$APP" ]; then echo "::error::No .app was built"; find src-tauri/gen/apple/build -maxdepth 4 2>/dev/null | head -50; exit 1; fi
           echo "Found $APP"
+          # A failed build can leave an empty .app behind: make sure the real program is in it.
+          EXE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$APP/Info.plist" 2>/dev/null || true)
+          if [ -z "$EXE" ] || [ ! -s "$APP/$EXE" ]; then
+            echo "::error::The app bundle is incomplete (no Info.plist or program). The build step above failed; see its log."
+            ls -la "$APP"; exit 1
+          fi
+          echo "Program $EXE: $(du -h "$APP/$EXE" | cut -f1)"
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           mkdir -p Payload && cp -R "$APP" Payload/

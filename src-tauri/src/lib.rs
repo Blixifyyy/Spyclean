@@ -434,8 +434,13 @@ pub fn run() {
                     let handle = handle.clone();
                     let link = url.to_string();
                     tauri::async_runtime::spawn(async move {
-                        let state = handle.state::<AppState>();
-                        if let Some(tx) = state.pending_link.lock().await.take() {
+                        // Take the waiting sender out first, so the lock is released before `state` goes away.
+                        let waiting = {
+                            let state = handle.state::<AppState>();
+                            let mut slot = state.pending_link.lock().await;
+                            slot.take()
+                        };
+                        if let Some(tx) = waiting {
                             let _ = tx.send(link);
                         }
                     });
